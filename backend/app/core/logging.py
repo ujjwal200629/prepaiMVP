@@ -1,4 +1,4 @@
-"""Structured JSON logging utilities."""
+"""Structured JSON logging utilities with secret/header redaction."""
 
 from __future__ import annotations
 
@@ -6,6 +6,30 @@ import json
 import logging
 from datetime import datetime, timezone
 from typing import Any
+
+
+_SENSITIVE_KEY_MARKERS = (
+    "authorization",
+    "cookie",
+    "password",
+    "secret",
+    "token",
+    "otp",
+)
+
+
+def sanitize_log_payload(payload: dict[str, Any]) -> dict[str, Any]:
+    """Redact sensitive keys recursively before writing any structured log."""
+    sanitized: dict[str, Any] = {}
+    for key, value in payload.items():
+        lowered = key.lower()
+        if any(marker in lowered for marker in _SENSITIVE_KEY_MARKERS):
+            sanitized[key] = "[REDACTED]"
+        elif isinstance(value, dict):
+            sanitized[key] = sanitize_log_payload(value)
+        else:
+            sanitized[key] = value
+    return sanitized
 
 
 class JsonFormatter(logging.Formatter):
@@ -22,7 +46,7 @@ class JsonFormatter(logging.Formatter):
 
 
 def configure_logging(level: str = "INFO") -> None:
-    """Configure root and HTTP loggers with structured JSON output."""
+    """Configure root, HTTP, and security loggers with structured JSON output."""
     root = logging.getLogger()
     root.setLevel(level.upper())
     if not root.handlers:
@@ -30,5 +54,5 @@ def configure_logging(level: str = "INFO") -> None:
         handler.setFormatter(JsonFormatter())
         root.addHandler(handler)
 
-    http_logger = logging.getLogger("prepai.http")
-    http_logger.setLevel(level.upper())
+    for logger_name in ("prepai.http", "prepai.security"):
+        logging.getLogger(logger_name).setLevel(level.upper())

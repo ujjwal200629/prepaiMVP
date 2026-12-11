@@ -35,7 +35,11 @@
   - `memberships` (single source of truth for RBAC: `id`, `tenant_id`, `user_id`, `role`, `is_active`, `deleted_at`, `created_at`; `prepai_app` blocked from `role = 'super_admin'`).
   - `consent_records` (append-only `SELECT, INSERT` for `prepai_app`; withdrawals recorded as new rows with `granted = false`).
   - `audit_logs` (append-only `SELECT, INSERT` for `prepai_app` and `prepai_platform`; platform reads log `tenant_id = target_tenant_id` so tenants can view platform access).
-- **Slice 1.3+:** `refresh_sessions`, `email_otps`, `student_profiles` (deferred outbox `events` & `jobs` in Phase 2 unless required).
+- **Slice 1.3a (Sessions, OTPs & Domain Policy):**
+  - `tenants.allowed_domains` (`TEXT[]`, verified via narrow `SECURITY DEFINER` `public.check_tenant_signup_domain(p_slug, p_domain)`).
+  - `refresh_sessions` (`id`, `tenant_id`, `user_id`, `family_id`, `parent_session_id`, `replaced_by_session_id`, `token_hash`, `expires_at`, `revoked_at`, `revoked_reason`; refresh cookie carries `{tenant_id_hex}.{opaque_secret}` so `/refresh` resolves `tenant_id` directly under normal `prepai_app` RLS).
+  - `email_otps` (`id`, `tenant_id`, `user_id`, `purpose`, `key_id`, `otp_hash`, `attempts`, `max_attempts`, `expires_at`, `consumed_at`).
+- **Slice 1.3b+:** `invites`, `consent_records.policy_text_sha256`, `student_profiles` (deferred outbox `events` & `jobs` in Phase 2 unless required).
 
 ### Phase 2: Skill Graph, Evidence, Planner, Notes & Embeddings
 | Table | Key Columns | Purpose |

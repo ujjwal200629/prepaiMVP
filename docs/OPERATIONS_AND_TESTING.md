@@ -38,6 +38,7 @@
 
 ### Stage B: Real-Student Pilot Hosting (`~1,500–5,000 INR/month` — Approved Only After Pilot Commitment)
 - **Strict Rule:** Do **not** host real student PII on auto-pausing free tiers without automated backups or unclear DPDP terms.
+- **Same-Site Cookie Routing Plan:** Serve frontend and `/api/*` backend under the **same parent domain** (e.g., `app.prepai.in` + `api.prepai.in` with matching `COOKIE_DOMAIN` or **reverse-proxy** `/api/*` behind Caddy/Nginx on `app.prepai.in/api/*`) so `SameSite=Lax` `HttpOnly` refresh cookies work without cross-origin/third-party cookie breakage.
 - **Target Pilot Stack (`[VERIFY]` exact vendor pricing before purchase):**
   - Small reliable Linux VM (2–4 vCPU, 4–8 GB RAM) running FastAPI + Worker + Caddy/Nginx TLS (`~500–2,000 INR/mo`).
   - Managed PostgreSQL 16 + `pgvector` with automated daily backups & PITR (`~0–2,000 INR/mo`).

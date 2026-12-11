@@ -50,11 +50,17 @@ Original baseline assumed general part-time (~15–20 hrs/wk = 30–45 weeks). A
    - Add `prepai_platform` (`NOSUPERUSER NOBYPASSRLS`, read-only `SELECT` policies on tenant tables + `INSERT` on `audit_logs`) alongside `prepai_migrator` and `prepai_app`.
    - Alembic migration `0002_slice_1_2_core_auth_audit`: `users` (`$argon2id$` DB check + per-tenant `lower(email)` soft-delete unique index), `memberships` (single source of truth for roles; `prepai_app` blocked from `role='super_admin'`), append-only `consent_records` (`SELECT, INSERT`), append-only `audit_logs` (`SELECT, INSERT`; platform reads carry `target_tenant_id`).
    - Migrator-only `scripts/bootstrap_super_admin.py`, `pwdlib[argon2]` Argon2id-only helper, pooled context-isolation tests, and generic login error stubs.
-3. **Slice 1.3 — Option A Auth Endpoints, CSRF, Rate Limiting & RBAC**
-   - `refresh_sessions`, `email_otps`, `student_profiles`, JWT access tokens, `HttpOnly` + `SameSite=Lax` refresh cookies with rotation & reuse revocation, CSRF token/Origin guard on cookie auth routes, strict CORS, login/OTP sliding-window rate limiting, DB email OTP (console sender flagged `SIMULATED`), RBAC, and consent endpoints.
-   - *(DPDP export/delete endpoints deferred to Phase 6.)*
-4. **Slice 1.4 — `LLMProvider` (`MockProvider`) & Minimal `SIMULATED` Portal Shells**
+3. **Slice 1.3a — Core HTTP Auth, Sessions, OTP, JWT & RBAC (~10–14 hours / ~2 weeks @ 6 hrs/wk)**
+   - Migration `0004`: `tenants.allowed_domains`, `refresh_sessions` (w/ `replaced_by_session_id` + `family_id`), `email_otps` (w/ `key_id` `kid`), `SECURITY DEFINER` meta-test across all `public` functions.
+   - `POST /api/v1/auth/register` (allowlisted-domain self-signup, equalized timing + background `ConsoleEmailSender` flagged `SIMULATED`), `/verify-otp` (separate `OTP_HMAC_KEYS` + `kid`, attempt-limited, no non-dev OTP logs), `/login` (generic error, `super_admin` shorter `10m`/`8h` TTLs), `/refresh` (10s concurrent-tab grace window + family reuse revocation), `/logout`, RBAC dependencies (active membership recheck), HTTP log redaction, and rate-limited `audit_logs` + `prepai.security` log for unknown tenants.
+4. **Slice 1.3b — CSRF, Rate Limiting, Invites & Consent API (~8–11 hours / ~1.5–2 weeks @ 6 hrs/wk)**
+   - Cookie-endpoint CSRF protection (`/auth/refresh`, `/auth/logout`), per-IP + per-account backoff rate limiting (explicitly documenting in-memory limitations), hashed single-use email-bound `invites`, append-only `consent_records` API (storing `policy_version` + `policy_text_sha256`), and onboarding consent gate. *(DPDP export/delete endpoints deferred to Phase 6.)*
+5. **Slice 1.4 — `LLMProvider` (`MockProvider`) & Minimal `SIMULATED` Portal Shells**
    - Implement `LLMProvider` interface + `MockProvider` + disabled `HostedProvider` stub (no background worker/outbox required yet).
    - Seed 2 synthetic universities (`Tenant A`, `Tenant B`) and build minimal labelled `SIMULATED` shells for Student, University, and Super Admin portals + `/login`, `/register`, `/verify-otp`, `/student/consent`.
-5. **Slice 1.5 — Phase 1 Verification Gate**
-   - Run full `pytest` (auth rotation, CSRF, rate-limit, OTP lockout, RBAC matrix, **cross-tenant & fail-closed RLS as `prepai_app`**, migration up/down), `Vitest`, and sequential `Playwright` walkthrough across all 3 portals.
+6. **Slice 1.5 — Phase 1 Verification Gate**
+   - Run full `pytest` (auth rotation, grace window, CSRF, rate-limit, OTP lockout, RBAC matrix, **cross-tenant & fail-closed RLS as `prepai_app`**, migration up/down), `Vitest`, and sequential `Playwright` walkthrough across all 3 portals.
+7. **Pre-Pilot Mandatory Backlog (Before Real Student / University Pilot):**
+   - **TOTP MFA** mandatory for `super_admin` and `university_admin`.
+   - **Self-service password reset** flow (hashed single-use token + OTP + session family revocation).
+   - **Legal review** of `tenant_visibility` consent wording and DPDP basis.

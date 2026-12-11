@@ -193,3 +193,51 @@ def find_unprotected_tenant_tables(conn: Connection) -> list[dict[str, object]]:
         )
     ).mappings().all()
     return [dict(r) for r in rows]
+
+
+def find_unsafe_security_definer_functions(conn: Connection) -> list[dict[str, object]]:
+    """Audit all SECURITY DEFINER functions in public schema for owner, fixed search_path, and strict grants."""
+    rows = conn.execute(
+        text(
+            """
+            SELECT
+                p.proname AS function_name,
+                pg_get_userbyid(p.proowner) AS owner,
+                p.proconfig AS proconfig,
+                has_function_privilege('public', p.oid, 'EXECUTE') AS public_can_execute,
+                has_function_privilege('prepai_app', p.oid, 'EXECUTE') AS app_can_execute,
+                EXISTS (
+                    SELECT 1
+                    FROM pg_roles r
+                    WHERE r.rolname NOT IN ('prepai_migrator', 'prepai_app')
+                      AND NOT r.rolsuper
+                      AND has_function_privilege(r.oid, p.oid, 'EXECUTE')
+                ) AS other_role_can_execute
+            FROM pg_proc p
+            JOIN pg_namespace n ON n.oid = p.pronamespace
+            WHERE n.nspname = 'public'
+              AND p.prosecdef IS TRUE
+              AND (
+                  pg_get_userbyid(p.proowner) <> 'prepai_migrator'
+                  OR NOT EXISTS (
+                      SELECT 1
+                      FROM unnest(COALESCE(p.proconfig, ARRAY[]::text[])) cfg
+                      WHERE cfg LIKE 'search_path=%'
+                        AND cfg NOT LIKE '%$user%'
+                  )
+                  OR p.proacl IS NULL
+                  OR has_function_privilege('public', p.oid, 'EXECUTE')
+                  OR NOT has_function_privilege('prepai_app', p.oid, 'EXECUTE')
+                  OR EXISTS (
+                      SELECT 1
+                      FROM pg_roles r
+                      WHERE r.rolname NOT IN ('prepai_migrator', 'prepai_app')
+                        AND NOT r.rolsuper
+                        AND has_function_privilege(r.oid, p.oid, 'EXECUTE')
+                  )
+              )
+            ORDER BY p.proname;
+            """
+        )
+    ).mappings().all()
+    return [dict(r) for r in rows]

@@ -102,10 +102,27 @@ def _upsert_env_file(
     app_env: str,
 ) -> None:
     platform_url = f"postgresql+psycopg://prepai_platform:{platform_pw}@{PG_HOST}:{PG_PORT}/{db_name}"
+    otp_key = secrets.token_hex(32)
+    extra_defaults = {
+        "PLATFORM_DATABASE_URL": platform_url,
+        "REFRESH_GRACE_WINDOW_SECONDS": "10",
+        "SUPER_ADMIN_ACCESS_TTL_MINUTES": "10",
+        "SUPER_ADMIN_REFRESH_TTL_HOURS": "8",
+        "OTP_ACTIVE_KID": "k1",
+        "OTP_HMAC_KEYS": f'{{"k1":"{otp_key}"}}',
+        "OTP_TTL_MINUTES": "10",
+        "OTP_MAX_ATTEMPTS": "5",
+        "AUDIT_FAILED_LOGIN_MAX_PER_WINDOW": "5",
+        "AUDIT_FAILED_LOGIN_WINDOW_SECONDS": "60",
+    }
     if path.exists():
         lines = path.read_text(encoding="utf-8").splitlines()
-        if not any(line.startswith("PLATFORM_DATABASE_URL=") for line in lines):
-            lines.append(f"PLATFORM_DATABASE_URL={platform_url}")
+        changed = False
+        for key, val in extra_defaults.items():
+            if not any(line.startswith(f"{key}=") for line in lines):
+                lines.append(f"{key}={val}")
+                changed = True
+        if changed:
             path.write_text("\n".join(lines) + "\n", encoding="utf-8")
         return
 
@@ -120,13 +137,23 @@ def _upsert_env_file(
         'CORS_ALLOWED_ORIGINS=["http://localhost:3000"]\n'
         "COOKIE_SAMESITE=lax\n"
         "COOKIE_SECURE=false\n"
+        "COOKIE_DOMAIN=\n"
         "CSRF_COOKIE_NAME=prepai_csrf\n"
         "CSRF_HEADER_NAME=X-CSRF-Token\n"
         f"JWT_SECRET_KEY={jwt_secret}\n"
         "JWT_ACCESS_TTL_MINUTES=15\n"
         "REFRESH_TOKEN_TTL_DAYS=14\n"
+        "REFRESH_GRACE_WINDOW_SECONDS=10\n"
+        "SUPER_ADMIN_ACCESS_TTL_MINUTES=10\n"
+        "SUPER_ADMIN_REFRESH_TTL_HOURS=8\n"
+        "OTP_ACTIVE_KID=k1\n"
+        f'OTP_HMAC_KEYS={{"k1":"{otp_key}"}}\n'
+        "OTP_TTL_MINUTES=10\n"
+        "OTP_MAX_ATTEMPTS=5\n"
         "LOGIN_RATE_LIMIT_MAX_ATTEMPTS=5\n"
         "LOGIN_RATE_LIMIT_WINDOW_SECONDS=300\n"
+        "AUDIT_FAILED_LOGIN_MAX_PER_WINDOW=5\n"
+        "AUDIT_FAILED_LOGIN_WINDOW_SECONDS=60\n"
     )
     path.write_text(content, encoding="utf-8")
 

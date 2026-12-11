@@ -8,21 +8,29 @@
 ## 1. Authentication Architecture (Option A)
 
 ### Password & Token Lifecycle
-1. **Password Hashing:** **Argon2id ONLY** via `pwdlib[argon2]` (`PasswordHash((Argon2Hasher(),))`, MIT) plus DB `CHECK (password_hash LIKE '$argon2id$%')`. Rejects legacy hashers; minimum password policy (`>= 10` chars) enforced at registration. Never use unmaintained `passlib`.
-2. **Email Uniqueness & Generic Auth Errors:** `users` enforces per-tenant, case-insensitive, soft-delete-aware uniqueness `(tenant_id, lower(email)) WHERE deleted_at IS NULL`. Login always returns the identical generic error (`"Invalid credentials."`) for unknown tenant, unknown email, and wrong password.
-3. **Access Token (JWT):** Short-lived (`15 minutes`) signed JWT (`PyJWT` / HS256 dev or RS256/EdDSA prod, secret from `.env`) containing `sub`, `tenant_id`, `role`, `jti`, `iat`, `exp`.
-4. **Refresh Token:** Cryptographically random opaque token stored hashed (`SHA-256`) in `refresh_sessions`, delivered in an `HttpOnly`, `SameSite=Lax`, `Secure` (prod) cookie scoped to `/api/v1/auth`.
-   - **Rotation & Reuse Detection:** Every refresh rotates the token and revokes the old record; reusing a revoked refresh token invalidates the entire session family.
-5. **DB-Backed Email OTP:**
-   - 6-digit OTP stored hashed (`SHA-256` with server secret/salt) in `email_otps`, `10-minute` TTL, max `5` verification attempts, per-email & per-IP rate limiting.
+1. **Password Hashing:** **Argon2id ONLY** via `pwdlib[argon2]` (`PasswordHash((Argon2Hasher(),))`, MIT) plus DB `CHECK (password_hash LIKE '$argon2id$%')`. Rejects legacy hashers; minimum password policy (`>= 12` chars) enforced at registration. Never use unmaintained `passlib`.
+2. **Email Uniqueness & Generic Auth Errors:** `users` enforces per-tenant, case-insensitive, soft-delete-aware uniqueness `(tenant_id, lower(email)) WHERE deleted_at IS NULL`. Register, OTP verification, and login return non-enumerating generic responses with equalized Argon2id timing.
+3. **Access Token (JWT) — Memory Only:** Short-lived signed JWT (`PyJWT`, **algorithm pinned** to `HS256` in dev/MVP, never `alg=none`) returned in JSON response body, kept **in JavaScript memory only** (`never localStorage`), and sent via `Authorization: Bearer <token>`.
+   - Standard roles: **`15 minutes`** TTL.
+   - `super_admin` (authenticating via `prepai-platform` tenant): shorter **`10 minutes`** access TTL and **`8 hours`** max refresh TTL.
+4. **Refresh Token (`HttpOnly` Cookie) & Grace Window:** Cryptographically random opaque token stored HMAC/SHA-256 hashed in `refresh_sessions`, delivered in an `HttpOnly`, `SameSite=Lax`, `Secure` (forced `True` outside `development`) cookie with narrow `Path="/api/v1/auth"`.
+   - **Rotation, 10s Grace Window & Reuse Detection:** Normal refresh rotates `S1 -> S2`. Concurrent-tab reuse of `S1` within a `~10s` grace window issues a sibling session without revoking the family (single grace use); replay after the grace window (or on a logged-out/second-grace token) immediately revokes the entire `family_id` and records `refresh_token_reuse_detected` in `audit_logs`.
+   - **Active Membership Recheck:** `/refresh` and every sensitive authenticated RBAC dependency re-verify active `users` (`deleted_at IS NULL`) and `memberships` (`is_active IS TRUE`, `deleted_at IS NULL`) rows in PostgreSQL.
+5. **Production Cookie Plan:** Frontend and `/api/*` backend MUST share the **same parent site/domain** (e.g., `app.prepai.in` + `api.prepai.in` or single-origin reverse proxy `app.prepai.in/api/*`) so `SameSite=Lax` refresh cookies never suffer cross-site/third-party cookie blocking.
+6. **CSRF Scope:** Access tokens use `Authorization` headers (not auto-submitted cookies), so CSRF protection (double-submit `X-CSRF-Token` + `Origin` check) applies strictly to **cookie-authenticated endpoints** (`/api/v1/auth/refresh`, `/api/v1/auth/logout`).
+7. **DB-Backed Email OTP:**
+   - 6-digit OTP (`secrets.randbelow`) stored HMAC-SHA256 hashed in `email_otps` using a **separate `OTP_HMAC_KEYS` secret** (never the JWT secret) plus key ID **`kid`** (`key_id`) for rotation, `10-minute` TTL, max `5` verification attempts, single-use.
+   - `ConsoleEmailSender` (`SIMULATED`) never logs OTP values outside `app_env == "development"`.
+8. **Log Redaction & Audit Throttling:** Request logs (`prepai.http`) never record `Cookie` headers, `Authorization` headers, or auth request bodies. Unknown-tenant login failures log to `prepai.security` (never writing tenant `audit_logs` rows); known-tenant failed-login `audit_logs` writes are rate-limited.
+9. **Pre-Pilot Mandatory Backlog Items:** **TOTP MFA** for `super_admin` and `university_admin` and **self-service password reset** must ship before any real-student pilot.
 
 ### RBAC Roles (Single Source of Truth: `memberships`)
 | Role | Scope | Allowed Actions |
 | :--- | :--- | :--- |
 | `student` | Own records inside own `tenant_id` | Roadmap, daily plan, assessments, projects, mentor, passport sharing, own privacy consent |
 | `university_staff` | Read-only within own `tenant_id` | View cohort dashboards, batch skill gaps, student readiness (no tenant billing/admin edits) |
-| `university_admin` | Tenant management within own `tenant_id` | Cohort views, CSV exports, batch/invite management (cannot author PrepAI curriculum/assessments) |
-| `super_admin` | Platform operations via read-only `prepai_platform` role | Created **only** via `prepai_migrator` bootstrap script (never via app/API); read-only cross-tenant access requires verified `super_admin` membership + explicit target `tenant_id` + atomic `audit_logs` write |
+| `university_admin` | Tenant management within own `tenant_id` | Cohort views, CSV exports, batch/invite management (cannot author PrepAI curriculum/assessments; pre-pilot TOTP MFA required) |
+| `super_admin` | Platform operations via `prepai-platform` + read-only `prepai_platform` role | Created **only** via `prepai_migrator` bootstrap script; shorter session lifetimes (`10m` access / `8h` refresh); pre-pilot TOTP MFA required |
 
 ---
 
@@ -61,7 +69,8 @@
 > **Legal Note (`[VERIFY]`):** India's Digital Personal Data Protection (DPDP) Act and rules require formal legal review before a real student pilot. Founder plans to incorporate an **OPC / Pvt Ltd** (UA-05) prior to executing any university Data Processing Agreement (DPA).
 
 ### Built-In Technical Controls
-1. **Explicit Granular Consent (`consent_records` — Phase 1):** Separate consent records for (a) core learning & analytics processing, (b) university placement-cell visibility within tenant, (c) optional voice recording in Phase 4, and (d) Career Passport public sharing.
+1. **Explicit Granular Consent (`consent_records` — Phase 1):** Append-only records storing `purpose`, `granted`, **`policy_version`**, and **`policy_text_sha256`** for (a) core learning & analytics processing, (b) `tenant_visibility` (university placement-cell visibility within tenant), (c) optional voice recording in Phase 4, and (d) Career Passport public sharing.
+   > **Lawyer-Review Flag (`[VERIFY]`):** Before any real student pilot, legal counsel must review the exact **`tenant_visibility`** consent wording and its DPDP legal basis (whether student placement visibility relies on explicit student consent or the university's lawful institutional basis / Data Fiduciary arrangement).
 2. **Purpose Limitation & Data Minimization:** Collect only cohort/academic fields required for employability coaching; never send real student PII to free third-party hosted LLMs or public models that retain/train on prompts.
 3. **Student Data Export & Erasure (`deleted_at`, `retention_until` columns in Phase 1; API endpoints deferred to Phase 6):**
    - Schema fields (`deleted_at`, `retention_until`) are provisioned from Phase 1.

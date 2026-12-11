@@ -1,4 +1,4 @@
-"""Application settings with strict CORS, cookie, and DB role validation."""
+"""Application settings with strict CORS, cookie, JWT, and separate OTP HMAC validation."""
 
 from __future__ import annotations
 
@@ -30,14 +30,32 @@ class Settings(BaseSettings):
 
     cookie_samesite: Literal["lax", "strict", "none"] = "lax"
     cookie_secure: bool = False
+    cookie_domain: str | None = None
+    refresh_cookie_name: str = "prepai_refresh"
     csrf_cookie_name: str = "prepai_csrf"
     csrf_header_name: str = "X-CSRF-Token"
 
     jwt_secret_key: str | None = None
     jwt_access_ttl_minutes: int = 15
     refresh_token_ttl_days: int = 14
+    refresh_grace_window_seconds: int = 10
+    super_admin_access_ttl_minutes: int = 10
+    super_admin_refresh_ttl_hours: int = 8
+
+    otp_active_kid: str = "k1"
+    otp_hmac_keys: dict[str, str] = Field(default_factory=dict)
+    otp_ttl_minutes: int = 10
+    otp_max_attempts: int = 5
+
     login_rate_limit_max_attempts: int = 5
     login_rate_limit_window_seconds: int = 300
+    audit_failed_login_max_per_window: int = 5
+    audit_failed_login_window_seconds: int = 60
+
+    @property
+    def effective_cookie_secure(self) -> bool:
+        """Always require Secure cookies outside local development."""
+        return True if self.app_env != "development" else self.cookie_secure
 
     @field_validator("cors_allowed_origins")
     @classmethod
@@ -51,11 +69,31 @@ class Settings(BaseSettings):
         return origins
 
     @model_validator(mode="after")
-    def require_strong_jwt_secret_in_production(self) -> "Settings":
-        """Require a non-placeholder >=32-char JWT secret when running in production."""
+    def validate_production_keys(self) -> "Settings":
+        """Enforce strong, separate JWT and OTP HMAC keys outside test defaults / in production."""
         if self.app_env == "production":
-            if not self.jwt_secret_key or len(self.jwt_secret_key) < 32 or "CHANGE_ME" in self.jwt_secret_key:
-                raise ValueError("JWT_SECRET_KEY must be >=32 chars and non-placeholder in production.")
+            if (
+                not self.jwt_secret_key
+                or len(self.jwt_secret_key) < 32
+                or "CHANGE_ME" in self.jwt_secret_key
+            ):
+                raise ValueError(
+                    "JWT_SECRET_KEY must be >=32 chars and non-placeholder in production."
+                )
+
+            active_otp_key = self.otp_hmac_keys.get(self.otp_active_kid)
+            if (
+                not active_otp_key
+                or len(active_otp_key) < 32
+                or "CHANGE_ME" in active_otp_key
+            ):
+                raise ValueError(
+                    "OTP_HMAC_KEYS[OTP_ACTIVE_KID] must be >=32 chars and non-placeholder in production."
+                )
+
+        if self.jwt_secret_key and any(k == self.jwt_secret_key for k in self.otp_hmac_keys.values()):
+            raise ValueError("OTP_HMAC_KEYS must be strictly separate from JWT_SECRET_KEY.")
+
         return self
 
 

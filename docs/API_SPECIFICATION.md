@@ -7,9 +7,10 @@
 
 ## 1. Authentication, Headers & Error Format
 
-- **Access Token:** Short-lived JWT (`Authorization: Bearer <token>` or secure cookie) containing `sub` (`user_id`), `tenant_id`, `role`, `jti`, `exp`.
-- **Refresh Token:** `HttpOnly`, `SameSite=Lax`, `Secure` (in prod) cookie scoped to `/api/v1/auth/refresh` with DB token rotation and revocation tracking.
-- **Tenant Context Middleware:** Every tenant-scoped request validates JWT `tenant_id` against DB membership and executes `SET LOCAL app.current_tenant_id = '<uuid>'` inside the DB transaction so PostgreSQL RLS acts as defense-in-depth.
+- **Access Token:** Short-lived JWT (`15m` standard; `10m` for `super_admin`, `PyJWT` `HS256`-pinned) returned in JSON response body, kept **in memory only** (`never localStorage`), and sent via `Authorization: Bearer <token>`.
+- **Refresh Token:** `HttpOnly`, `SameSite=Lax`, `Secure` (forced outside `development`) cookie scoped strictly to `Path="/api/v1/auth"` with DB token rotation, `10s` concurrent-tab grace window, and family reuse revocation. Production deployment places frontend and `/api/*` under the same parent domain or reverse proxy so `SameSite=Lax` works reliably.
+- **CSRF Scope:** Applies strictly to cookie-authenticated endpoints (`/api/v1/auth/refresh`, `/api/v1/auth/logout`); `Authorization`-bearer JSON endpoints do not rely on cookies.
+- **Tenant Context Middleware:** Every tenant-scoped request validates JWT `tenant_id` against active `users` + `memberships` rows and executes `set_config('app.current_tenant_id', ..., true)` inside the DB transaction so PostgreSQL RLS enforces isolation.
 
 ### Standard Error Envelope
 ```json
