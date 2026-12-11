@@ -4,10 +4,10 @@ import { useEffect, useState } from "react";
 
 interface HealthStatus {
   status: string;
-  db_connected: boolean;
-  db_role: string;
-  pgvector_status: string;
-  outbox_worker_status: string;
+  db_connected?: boolean;
+  db_role?: string;
+  pgvector_status?: string;
+  outbox_worker_status?: string;
 }
 
 export default function HomePage() {
@@ -75,7 +75,7 @@ export default function HomePage() {
           API Status:{" "}
           <span className="font-semibold text-slate-900">
             {apiState === "online" && health
-              ? `${health.status.toUpperCase()} (${health.db_role})`
+              ? `${health.status.toUpperCase()}${health.db_role ? ` (${health.db_role})` : ""}`
               : apiState === "checking"
                 ? "Checking..."
                 : "Offline (start FastAPI on :8000)"}

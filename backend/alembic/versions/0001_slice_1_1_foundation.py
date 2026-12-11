@@ -13,6 +13,8 @@ from alembic import op
 import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql
 
+from app.db.rls import disable_tenant_rls, enable_tenant_rls
+
 
 revision: str = "0001_slice_1_1"
 down_revision: Union[str, None] = None
@@ -58,30 +60,21 @@ def upgrade() -> None:
         ["tenant_id"],
     )
 
-    # Low-privilege DML grants only (prepai_app is never table owner)
+    # Low-privilege DML grants only (prepai_app is never table owner):
+    # - tenants: column-restricted read-only (id, slug, name, status); no writes
+    # - rls_foundation_checks: scoped DML enforced by fail-closed RLS
     op.execute(
-        "GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE tenants, rls_foundation_checks TO prepai_app;"
+        "GRANT SELECT (id, slug, name, status) ON TABLE tenants TO prepai_app;"
+    )
+    op.execute(
+        "GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE rls_foundation_checks TO prepai_app;"
     )
 
-    # Fail-closed Row-Level Security enforced even for table owners
-    op.execute("ALTER TABLE rls_foundation_checks ENABLE ROW LEVEL SECURITY;")
-    op.execute("ALTER TABLE rls_foundation_checks FORCE ROW LEVEL SECURITY;")
-    op.execute(
-        """
-        CREATE POLICY tenant_isolation ON rls_foundation_checks
-        FOR ALL
-        USING (
-            tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid
-        )
-        WITH CHECK (
-            tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid
-        );
-        """
-    )
+    enable_tenant_rls("rls_foundation_checks")
 
 
 def downgrade() -> None:
-    op.execute("DROP POLICY IF EXISTS tenant_isolation ON rls_foundation_checks;")
+    disable_tenant_rls("rls_foundation_checks")
     op.execute("REVOKE ALL ON TABLE rls_foundation_checks, tenants FROM prepai_app;")
     op.drop_index("ix_rls_foundation_checks_tenant_id", table_name="rls_foundation_checks")
     op.drop_table("rls_foundation_checks")

@@ -53,6 +53,7 @@ To prevent documentation drift for a solo founder while keeping core technical s
 ### Machine Baseline Observed
 - **OS / CPU / RAM:** Windows 11 Pro (`10.0.26300`), AMD Ryzen 5 4600H (6C/12T), **7.42 GB usable RAM**, **NVIDIA GeForce GTX 1650 (4 GB VRAM)**
 - **Storage:** `C:` had `11.91 GB` free; `D:` had `269.77 GB` free
+- **PostgreSQL Port:** **PostgreSQL 16.14 runs on port `5433`** (PostgreSQL 18.4 runs on port `5432` until disabled). All PrepAI dev/test DB URLs point to `127.0.0.1:5433`.
 - **Runtimes:** Node `v24.15.0`, npm `11.12.1`, Python `3.11.9` (used for `.venv`), Git `2.53.0`, Docker Desktop stopped/off
 
 ### Steps Completed (Non-Admin, User Scope)

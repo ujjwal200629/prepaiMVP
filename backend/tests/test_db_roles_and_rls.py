@@ -13,6 +13,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.exc import ProgrammingError
 
 from app.core.config import get_settings
+from app.db.rls import find_unprotected_tenant_tables
 from app.db.session import set_tenant_context
 
 
@@ -234,5 +235,70 @@ def test_cross_tenant_isolation_as_application_role() -> None:
                 text("DELETE FROM tenants WHERE id IN (:a, :b)"),
                 {"a": str(tenant_a), "b": str(tenant_b)},
             )
+        migrator_engine.dispose()
+        app_engine.dispose()
+
+
+def test_all_tenant_id_tables_have_enable_and_force_rls() -> None:
+    """Meta-test: every table in public schema with tenant_id must ENABLE and FORCE RLS."""
+    settings = get_settings()
+    migrator_engine = create_engine(settings.migration_database_url, future=True)
+    try:
+        with migrator_engine.connect() as conn:
+            violations = find_unprotected_tenant_tables(conn)
+            assert violations == []
+
+        # Verify negative case: meta-check catches a tenant_id table missing ENABLE/FORCE RLS
+        with migrator_engine.connect() as conn:
+            trans = conn.begin()
+            try:
+                conn.execute(
+                    text("CREATE TABLE public._tmp_missing_rls (id uuid, tenant_id uuid NOT NULL)")
+                )
+                detected = find_unprotected_tenant_tables(conn)
+                assert any(item["table_name"] == "_tmp_missing_rls" for item in detected)
+            finally:
+                trans.rollback()
+    finally:
+        migrator_engine.dispose()
+
+
+def test_app_role_tenants_table_is_least_privilege_readonly() -> None:
+    """prepai_app may read only minimal tenant identity columns and cannot write or read created_at."""
+    settings = get_settings()
+    migrator_engine = create_engine(settings.migration_database_url, future=True)
+    app_engine = create_engine(settings.database_url, future=True)
+    tid = uuid.uuid4()
+
+    try:
+        with migrator_engine.begin() as conn:
+            conn.execute(
+                text("INSERT INTO tenants (id, slug, name) VALUES (:id, :slug, :name)"),
+                {"id": str(tid), "slug": f"min-{tid.hex[:8]}", "name": "Minimal Uni"},
+            )
+
+        with app_engine.connect() as conn:
+            row = conn.execute(
+                text("SELECT id, slug, name, status FROM tenants WHERE id = :id"),
+                {"id": str(tid)},
+            ).mappings().one()
+            assert row["slug"] == f"min-{tid.hex[:8]}"
+            assert row["status"] == "active"
+
+            for forbidden_sql in (
+                "SELECT created_at FROM tenants",
+                "SELECT * FROM tenants",
+                f"INSERT INTO tenants (id, slug, name) VALUES ('{uuid.uuid4()}', 'x', 'X')",
+                f"UPDATE tenants SET name = 'Hacked' WHERE id = '{tid}'",
+                f"DELETE FROM tenants WHERE id = '{tid}'",
+            ):
+                with pytest.raises(ProgrammingError) as exc_info:
+                    conn.execute(text(forbidden_sql))
+                    conn.commit()
+                assert isinstance(exc_info.value.orig, psycopg.errors.InsufficientPrivilege)
+                conn.rollback()
+    finally:
+        with migrator_engine.begin() as conn:
+            conn.execute(text("DELETE FROM tenants WHERE id = :id"), {"id": str(tid)})
         migrator_engine.dispose()
         app_engine.dispose()

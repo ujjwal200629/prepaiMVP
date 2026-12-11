@@ -29,7 +29,7 @@
 ### Phase 1: Auth, Tenants, Onboarding, Consent & Health
 | Method & Path | Role | Purpose |
 | :--- | :--- | :--- |
-| `GET /api/v1/health` | Public | Liveness + DB role & `pgvector` deferred status check |
+| `GET /api/v1/health` | Public | Minimal `{"status": "ok"}` outside `development`; diagnostics (`db_role`, deferred flags) in `development` only |
 | `POST /api/v1/auth/register` | Public | Invite/domain-gated registration + Argon2id hash + sends email OTP (rate-limited) |
 | `POST /api/v1/auth/verify-otp` | Public | Verifies 6-digit DB-backed OTP (max attempts + expiry + rate-limited) |
 | `POST /api/v1/auth/login` | Public | Rate-limited login; issues access JWT + sets `HttpOnly`, `SameSite=Lax` refresh cookie + CSRF cookie |

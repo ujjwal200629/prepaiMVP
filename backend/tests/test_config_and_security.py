@@ -9,7 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
-from app.core.config import Settings
+from app.core.config import Settings, get_settings
 from app.main import create_app
 
 
@@ -21,6 +21,17 @@ def test_settings_rejects_wildcard_cors_with_credentials() -> None:
             database_url="postgresql+psycopg://prepai_app:pw@127.0.0.1:5433/prepai_test",
             migration_database_url="postgresql+psycopg://prepai_migrator:pw@127.0.0.1:5433/prepai_test",
             cors_allowed_origins=["*"],
+        )
+
+
+def test_settings_rejects_missing_jwt_secret_in_production() -> None:
+    """Production config must fail fast when JWT_SECRET_KEY is missing or weak."""
+    with pytest.raises(ValidationError):
+        Settings(
+            app_env="production",
+            database_url="postgresql+psycopg://prepai_app:pw@127.0.0.1:5433/prepai_test",
+            migration_database_url="postgresql+psycopg://prepai_migrator:pw@127.0.0.1:5433/prepai_test",
+            jwt_secret_key=None,
         )
 
 
@@ -38,11 +49,52 @@ def test_settings_defaults_enforce_samesite_lax_and_rate_limit_bounds() -> None:
     assert settings.cors_allowed_origins == ["http://localhost:3000"]
 
 
-def test_health_endpoint_returns_app_role_headers_and_request_id(
+@pytest.mark.parametrize("env_name", ["test", "production"])
+def test_health_endpoint_returns_minimal_status_outside_development(
+    env_name: str,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """Health endpoint must respond with prepai_app DB identity, security headers, and JSON logs."""
-    app = create_app()
+    """Outside development, /api/v1/health must return only minimal status with no internals."""
+    base = get_settings()
+    settings = base.model_copy(update={"app_env": env_name})
+    app = create_app(settings=settings)
+    caplog.set_level(logging.INFO, logger="prepai.http")
+
+    with TestClient(app) as client:
+        response = client.get(
+            "/api/v1/health",
+            headers={"Origin": "http://localhost:3000"},
+        )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body == {"status": "ok"}
+    assert "db_role" not in body
+    assert "db_connected" not in body
+    assert "pgvector_status" not in body
+    assert "outbox_worker_status" not in body
+
+    req_id = response.headers["X-Request-ID"]
+    assert response.headers["X-Content-Type-Options"] == "nosniff"
+    assert response.headers["X-Frame-Options"] == "DENY"
+    assert response.headers["Referrer-Policy"] == "strict-origin-when-cross-origin"
+    assert response.headers["Access-Control-Allow-Origin"] == "http://localhost:3000"
+    assert response.headers["Access-Control-Allow-Credentials"] == "true"
+
+    http_records = [rec for rec in caplog.records if rec.name == "prepai.http"]
+    assert any(
+        json.loads(rec.getMessage()).get("request_id") == req_id
+        for rec in http_records
+    )
+
+
+def test_health_endpoint_returns_diagnostics_in_development(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """In development, /api/v1/health returns DB role and deferred subsystem indicators."""
+    base = get_settings()
+    settings = base.model_copy(update={"app_env": "development"})
+    app = create_app(settings=settings)
     caplog.set_level(logging.INFO, logger="prepai.http")
 
     with TestClient(app) as client:
@@ -59,20 +111,6 @@ def test_health_endpoint_returns_app_role_headers_and_request_id(
     assert body["pgvector_status"] == "deferred_phase_2"
     assert body["outbox_worker_status"] == "deferred"
     assert body["request_id"] == response.headers["X-Request-ID"]
-
-    # Security & strict CORS headers
-    assert response.headers["X-Content-Type-Options"] == "nosniff"
-    assert response.headers["X-Frame-Options"] == "DENY"
-    assert response.headers["Referrer-Policy"] == "strict-origin-when-cross-origin"
-    assert response.headers["Access-Control-Allow-Origin"] == "http://localhost:3000"
-    assert response.headers["Access-Control-Allow-Credentials"] == "true"
-
-    # Structured JSON log emitted for request
-    http_records = [rec for rec in caplog.records if rec.name == "prepai.http"]
-    assert any(
-        json.loads(rec.getMessage()).get("request_id") == body["request_id"]
-        for rec in http_records
-    )
 
 
 def test_cors_blocks_unlisted_origin() -> None:

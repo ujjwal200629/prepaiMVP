@@ -32,7 +32,7 @@
 ## 2. Core Tables by Phase
 
 ### Phase 1: Foundation, Tenancy, Auth, Consent & Audit
-- **Slice 1.1 (Bootstrap & RLS Proof):** `tenants`, `rls_foundation_checks` (proves dual-role ownership vs. `prepai_app` DML-only + fail-closed RLS before domain tables are added).
+- **Slice 1.1 (Bootstrap & RLS Proof):** `tenants` (`prepai_app` restricted to read-only `SELECT (id, slug, name, status)`), `rls_foundation_checks` (uses shared `app.db.rls.enable_tenant_rls` helper + meta-test asserting every `tenant_id` table enables and forces RLS).
 - **Slice 1.2 (Core Auth, Consent & Audit):**
 
 | Table | Key Columns | Purpose |
