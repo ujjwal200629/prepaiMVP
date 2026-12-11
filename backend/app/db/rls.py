@@ -18,7 +18,7 @@ def _validate_identifier(name: str) -> str:
 
 
 def enable_tenant_rls(table_name: str, policy_name: str = "tenant_isolation") -> None:
-    """Enable and force fail-closed tenant_id RLS on a table inside an Alembic migration."""
+    """Enable and force basic fail-closed tenant_id RLS on a table (Slice 1.1 compatibility)."""
     table = _validate_identifier(table_name)
     policy = _validate_identifier(policy_name)
     op.execute(f'ALTER TABLE "{table}" ENABLE ROW LEVEL SECURITY;')
@@ -38,10 +38,118 @@ def enable_tenant_rls(table_name: str, policy_name: str = "tenant_isolation") ->
 
 
 def disable_tenant_rls(table_name: str, policy_name: str = "tenant_isolation") -> None:
-    """Drop the tenant RLS policy and disable RLS during an Alembic downgrade."""
+    """Drop basic tenant RLS policy and disable RLS during Alembic downgrade."""
     table = _validate_identifier(table_name)
     policy = _validate_identifier(policy_name)
     op.execute(f'DROP POLICY IF EXISTS "{policy}" ON "{table}";')
+    op.execute(f'ALTER TABLE "{table}" NO FORCE ROW LEVEL SECURITY;')
+    op.execute(f'ALTER TABLE "{table}" DISABLE ROW LEVEL SECURITY;')
+
+
+def enable_scoped_tenant_rls(
+    table_name: str,
+    *,
+    allow_platform_read: bool = False,
+    allow_platform_insert_audit: bool = False,
+    app_write_predicate: str | None = None,
+    app_append_only: bool = False,
+) -> None:
+    """Enable and force 3-role fail-closed RLS (migrator, prepai_app, read-only prepai_platform)."""
+    table = _validate_identifier(table_name)
+    op.execute(f'ALTER TABLE "{table}" ENABLE ROW LEVEL SECURITY;')
+    op.execute(f'ALTER TABLE "{table}" FORCE ROW LEVEL SECURITY;')
+
+    # 1. Migrator policy (fail-closed per tenant context too)
+    op.execute(
+        f"""
+        CREATE POLICY "tenant_isolation_migrator" ON "{table}"
+        FOR ALL
+        TO prepai_migrator
+        USING (
+            tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid
+        )
+        WITH CHECK (
+            tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid
+        );
+        """
+    )
+
+    # 2. Application runtime role policy (ignores any platform GUCs)
+    write_clause = "tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid"
+    if app_write_predicate:
+        write_clause = f"({write_clause}) AND ({app_write_predicate})"
+
+    if app_append_only:
+        op.execute(
+            f"""
+            CREATE POLICY "tenant_isolation_app_select" ON "{table}"
+            FOR SELECT
+            TO prepai_app
+            USING (
+                tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid
+            );
+            """
+        )
+        op.execute(
+            f"""
+            CREATE POLICY "tenant_isolation_app_insert" ON "{table}"
+            FOR INSERT
+            TO prepai_app
+            WITH CHECK ({write_clause});
+            """
+        )
+    else:
+        op.execute(
+            f"""
+            CREATE POLICY "tenant_isolation_app" ON "{table}"
+            FOR ALL
+            TO prepai_app
+            USING (
+                tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid
+            )
+            WITH CHECK ({write_clause});
+            """
+        )
+
+    # 3. Separate read-only platform role policies (NO BYPASSRLS)
+    if allow_platform_read:
+        op.execute(
+            f"""
+            CREATE POLICY "platform_scoped_read" ON "{table}"
+            FOR SELECT
+            TO prepai_platform
+            USING (
+                tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid
+            );
+            """
+        )
+
+    if allow_platform_insert_audit:
+        op.execute(
+            f"""
+            CREATE POLICY "platform_audit_insert" ON "{table}"
+            FOR INSERT
+            TO prepai_platform
+            WITH CHECK (
+                tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid
+                AND actor_role = 'super_admin'
+            );
+            """
+        )
+
+
+def disable_scoped_tenant_rls(table_name: str) -> None:
+    """Drop all 3-role RLS policies and disable RLS during Alembic downgrade."""
+    table = _validate_identifier(table_name)
+    for policy in (
+        "tenant_isolation_migrator",
+        "tenant_isolation_app",
+        "tenant_isolation_app_select",
+        "tenant_isolation_app_insert",
+        "platform_scoped_read",
+        "platform_audit_insert",
+    ):
+        op.execute(f'DROP POLICY IF EXISTS "{policy}" ON "{table}";')
     op.execute(f'ALTER TABLE "{table}" NO FORCE ROW LEVEL SECURITY;')
     op.execute(f'ALTER TABLE "{table}" DISABLE ROW LEVEL SECURITY;')
 

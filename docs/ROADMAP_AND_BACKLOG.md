@@ -46,11 +46,12 @@ Original baseline assumed general part-time (~15–20 hrs/wk = 30–45 weeks). A
    - Configure `.env.example`, structured JSON logging, Pydantic settings (strict CORS + SameSite/CSRF settings), Alembic setup on PostgreSQL 16 (port `5433`, **no `pgvector`**).
    - Provision two roles: `prepai_migrator` (schema owner, `NOSUPERUSER NOBYPASSRLS`) and `prepai_app` (low-privilege DML-only, **not** table owner, `NOSUPERUSER NOBYPASSRLS`).
    - First Alembic migration + `pytest` suite running as `prepai_app` proving non-ownership, cross-tenant RLS isolation, and **fail-closed RLS** when `app.current_tenant_id` is unset/empty; `Vitest` smoke test on frontend.
-2. **Slice 1.2 — Core Phase 1 Schema, RLS & Migrations**
-   - Alembic migration `0002_phase1_core`: `tenants`, `users`, `memberships`, `refresh_sessions`, `email_otps`, `consent_records`, `student_profiles`, `audit_logs` (with `deleted_at` & `retention_until` ready for Phase 6 DPDP endpoints; outbox `events` & `jobs` deferred to Phase 2).
-   - Enable & force fail-closed RLS policies on all tenant-owned tables + grant DML-only to `prepai_app`.
-3. **Slice 1.3 — Option A Auth, CSRF, Rate Limiting, RBAC & Consent**
-   - Argon2id (`pwdlib[argon2]`), JWT access tokens, `HttpOnly` + `SameSite=Lax` refresh cookies with rotation & reuse revocation, CSRF token/Origin guard on cookie auth routes, strict CORS, login/OTP sliding-window rate limiting, DB email OTP (console sender flagged `SIMULATED`), RBAC, audit logging, and consent endpoints.
+2. **Slice 1.2 — Core Auth Schema, 3-Role RLS & Append-Only Audit/Consent**
+   - Add `prepai_platform` (`NOSUPERUSER NOBYPASSRLS`, read-only `SELECT` policies on tenant tables + `INSERT` on `audit_logs`) alongside `prepai_migrator` and `prepai_app`.
+   - Alembic migration `0002_slice_1_2_core_auth_audit`: `users` (`$argon2id$` DB check + per-tenant `lower(email)` soft-delete unique index), `memberships` (single source of truth for roles; `prepai_app` blocked from `role='super_admin'`), append-only `consent_records` (`SELECT, INSERT`), append-only `audit_logs` (`SELECT, INSERT`; platform reads carry `target_tenant_id`).
+   - Migrator-only `scripts/bootstrap_super_admin.py`, `pwdlib[argon2]` Argon2id-only helper, pooled context-isolation tests, and generic login error stubs.
+3. **Slice 1.3 — Option A Auth Endpoints, CSRF, Rate Limiting & RBAC**
+   - `refresh_sessions`, `email_otps`, `student_profiles`, JWT access tokens, `HttpOnly` + `SameSite=Lax` refresh cookies with rotation & reuse revocation, CSRF token/Origin guard on cookie auth routes, strict CORS, login/OTP sliding-window rate limiting, DB email OTP (console sender flagged `SIMULATED`), RBAC, and consent endpoints.
    - *(DPDP export/delete endpoints deferred to Phase 6.)*
 4. **Slice 1.4 — `LLMProvider` (`MockProvider`) & Minimal `SIMULATED` Portal Shells**
    - Implement `LLMProvider` interface + `MockProvider` + disabled `HostedProvider` stub (no background worker/outbox required yet).

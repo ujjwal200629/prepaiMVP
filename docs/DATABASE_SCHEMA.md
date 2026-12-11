@@ -6,25 +6,22 @@
 
 ---
 
-## 1. Dual Database Roles, Multi-Tenancy & Fail-Closed RLS
+## 1. Three-Role Database Separation, Multi-Tenancy & Fail-Closed RLS
 
-1. **Separate Migration vs. Runtime Roles:**
-   - **`prepai_migrator` (Migration / Schema Owner Role):** `NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS`. Owns schema objects and runs Alembic migrations (`MIGRATION_DATABASE_URL`).
-   - **`prepai_app` (Application Runtime Role):** `NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS`, **not** table owner (`DML` privileges `SELECT, INSERT, UPDATE, DELETE` + sequence `USAGE` only). Cannot run DDL (`CREATE`/`ALTER`/`DROP`), cannot bypass RLS, and must execute all runtime queries and cross-tenant tests.
+1. **Separate Migration, Runtime, and Read-Only Platform Roles (All `NOSUPERUSER NOBYPASSRLS`):**
+   - **`prepai_migrator` (Migration / Schema Owner Role):** `NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS`. Owns schema objects, runs Alembic migrations (`MIGRATION_DATABASE_URL`), and runs the initial `super_admin` bootstrap script (`scripts/bootstrap_super_admin.py`).
+   - **`prepai_app` (Tenant Runtime Role):** `NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS`, **not** table owner. Used for all standard student/university API requests.
+     - `tenants`: read-only column grant `SELECT (id, slug, name, status)` only.
+     - `memberships`: `WITH CHECK (... AND role <> 'super_admin')` blocks `prepai_app` from creating or promoting a `super_admin`.
+     - `audit_logs` & `consent_records`: append-only (`SELECT, INSERT` only — no `UPDATE` or `DELETE`).
+   - **`prepai_platform` (Read-Only Cross-Tenant Platform Role):** `NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS`, **not** table owner, separate connection pool (`PLATFORM_DATABASE_URL`).
+     - Granted `SELECT` only on domain tables (`tenants`, `users`, `memberships`, `consent_records`, `rls_foundation_checks`) and `SELECT, INSERT` only on `audit_logs`.
+     - Used exclusively inside `enter_platform_admin_context`, which validates active `super_admin` membership in Python, sets transaction-local `app.current_tenant_id = target_tenant_id`, and atomically writes an `audit_logs` entry carrying that **target `tenant_id`**.
 2. **Tenant Scoping:** Every tenant-owned table includes `tenant_id UUID NOT NULL REFERENCES tenants(id)` with a composite leading index `(tenant_id, ...)` for query speed and isolation.
 3. **Fail-Closed Row-Level Security (RLS):**
-   - Enabled and forced on all tenant-owned tables (`ALTER TABLE ... ENABLE ROW LEVEL SECURITY; ALTER TABLE ... FORCE ROW LEVEL SECURITY;`).
-   - Fail-closed policy (when `app.current_tenant_id` is unset, `NULL`, or empty, `NULLIF(..., '')` evaluates to `NULL` and `tenant_id = NULL` evaluates to unknown/false — returning **0 rows** and rejecting writes):
-     ```sql
-     CREATE POLICY tenant_isolation ON <table_name>
-     FOR ALL
-     USING (
-       tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid
-     )
-     WITH CHECK (
-       tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid
-     );
-     ```
+   - Enabled and forced on all tenant-owned tables (`ENABLE ROW LEVEL SECURITY; ALTER TABLE ... FORCE ROW LEVEL SECURITY;`).
+   - Scoped policies for `prepai_app`, `prepai_platform` (read-only `SELECT` + `audit_logs` `INSERT`), and `prepai_migrator` all evaluate `tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid`. When `app.current_tenant_id` is unset or empty, RLS **fails closed** (returns 0 rows / rejects writes).
+   - **No GUC bypass for `prepai_app`:** `TO prepai_app` policies never inspect platform admin GUCs; forging `app.platform_admin_*` GUCs on a `prepai_app` connection is physically ignored by PostgreSQL.
 4. **Soft Delete & Retention:** User/student-owned tables carry `deleted_at TIMESTAMPTZ NULL` and `retention_until TIMESTAMPTZ NULL` ready for Phase 6 DPDP export/deletion workflows.
 
 ---
@@ -32,21 +29,13 @@
 ## 2. Core Tables by Phase
 
 ### Phase 1: Foundation, Tenancy, Auth, Consent & Audit
-- **Slice 1.1 (Bootstrap & RLS Proof):** `tenants` (`prepai_app` restricted to read-only `SELECT (id, slug, name, status)`), `rls_foundation_checks` (uses shared `app.db.rls.enable_tenant_rls` helper + meta-test asserting every `tenant_id` table enables and forces RLS).
-- **Slice 1.2 (Core Auth, Consent & Audit):**
-
-| Table | Key Columns | Purpose |
-| :--- | :--- | :--- |
-| `tenants` | `id`, `slug`, `name`, `allowed_domains`, `seat_limit`, `ai_monthly_token_limit`, `status` | University tenant registry & quotas |
-| `users` | `id`, `tenant_id`, `email`, `password_hash` (Argon2id), `is_email_verified`, `deleted_at`, `retention_until` | Core identity (unique `(tenant_id, email)`) |
-| `memberships` | `user_id`, `tenant_id`, `role` (`student`, `university_admin`, `university_staff`, `super_admin`) | RBAC enforcement |
-| `refresh_sessions` | `id`, `user_id`, `tenant_id`, `token_hash`, `expires_at`, `revoked_at` | Rotatable HTTP-only cookie session store |
-| `email_otps` | `id`, `user_id`, `tenant_id`, `purpose`, `otp_hash`, `attempts`, `expires_at`, `consumed_at` | DB-backed email OTP verification |
-| `consent_records` | `id`, `tenant_id`, `user_id`, `purpose`, `granted`, `policy_version`, `recorded_at` | Immutable DPDP consent history |
-| `student_profiles` | `user_id`, `tenant_id`, `department`, `batch_year`, `target_track`, `daily_minutes_budget`, `deleted_at` | Student goal & cohort metadata |
-| `audit_logs` | `id`, `tenant_id`, `actor_id`, `actor_role`, `action`, `target_type`, `target_id`, `metadata` | Immutable security & governance trail |
-
-*(Note: `events` outbox and `jobs` queue tables are deferred to Phase 2 unless explicitly required later in Phase 1.)*
+- **Slice 1.1 (Bootstrap & RLS Proof):** `tenants` (`prepai_app` restricted to read-only `SELECT (id, slug, name, status)`), `rls_foundation_checks` (uses shared `app.db.rls` helpers + meta-test asserting every `tenant_id` table enables and forces RLS).
+- **Slice 1.2 (Core Auth Schema, Roles & Append-Only Audit/Consent):**
+  - `users` (`id`, `tenant_id`, `email`, `full_name`, `password_hash` checked `LIKE '$argon2id$%'`, `is_email_verified`, `deleted_at`, `retention_until`, `created_at`; per-tenant case-insensitive unique index `(tenant_id, lower(email)) WHERE deleted_at IS NULL`).
+  - `memberships` (single source of truth for RBAC: `id`, `tenant_id`, `user_id`, `role`, `is_active`, `deleted_at`, `created_at`; `prepai_app` blocked from `role = 'super_admin'`).
+  - `consent_records` (append-only `SELECT, INSERT` for `prepai_app`; withdrawals recorded as new rows with `granted = false`).
+  - `audit_logs` (append-only `SELECT, INSERT` for `prepai_app` and `prepai_platform`; platform reads log `tenant_id = target_tenant_id` so tenants can view platform access).
+- **Slice 1.3+:** `refresh_sessions`, `email_otps`, `student_profiles` (deferred outbox `events` & `jobs` in Phase 2 unless required).
 
 ### Phase 2: Skill Graph, Evidence, Planner, Notes & Embeddings
 | Table | Key Columns | Purpose |

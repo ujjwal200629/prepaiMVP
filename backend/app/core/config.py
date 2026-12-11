@@ -23,6 +23,7 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
 
     database_url: str
+    platform_database_url: str
     migration_database_url: str
 
     cors_allowed_origins: list[str] = Field(default_factory=lambda: ["http://localhost:3000"])

@@ -1,10 +1,11 @@
-"""Idempotent local PostgreSQL 16 bootstrap for dual roles and dev/test databases.
+"""Idempotent local PostgreSQL 16 bootstrap for 3 roles and dev/test databases.
 
 Creates:
   - Roles: prepai_migrator (schema owner, NOSUPERUSER NOBYPASSRLS)
-           prepai_app      (low-privilege runtime DML role, NOSUPERUSER NOBYPASSRLS)
+           prepai_app      (low-privilege tenant runtime DML role, NOSUPERUSER NOBYPASSRLS)
+           prepai_platform (read-only cross-tenant platform role, NOSUPERUSER NOBYPASSRLS)
   - Databases: prepai_dev, prepai_test (owned by prepai_migrator, no pgvector in Phase 1)
-  - Local ignored env files: backend/.env and backend/.env.test (if absent)
+  - Local ignored env files: backend/.env and backend/.env.test (populated or updated safely)
 """
 
 from __future__ import annotations
@@ -12,8 +13,10 @@ from __future__ import annotations
 import os
 import secrets
 from pathlib import Path
+from urllib.parse import urlparse
 
 import psycopg
+from dotenv import dotenv_values
 from psycopg import sql
 
 
@@ -62,25 +65,57 @@ def _harden_database_privileges(db_name: str) -> None:
         conn.execute(
             sql.SQL("REVOKE ALL ON DATABASE {} FROM PUBLIC").format(sql.Identifier(db_name))
         )
-        conn.execute(
-            sql.SQL("GRANT CONNECT ON DATABASE {} TO prepai_app").format(sql.Identifier(db_name))
-        )
+        for role in ("prepai_app", "prepai_platform"):
+            conn.execute(
+                sql.SQL("GRANT CONNECT ON DATABASE {} TO {}").format(
+                    sql.Identifier(db_name), sql.Identifier(role)
+                )
+            )
         conn.execute("REVOKE ALL ON SCHEMA public FROM PUBLIC")
         conn.execute("ALTER SCHEMA public OWNER TO prepai_migrator")
         conn.execute("GRANT ALL ON SCHEMA public TO prepai_migrator")
-        conn.execute("REVOKE CREATE ON SCHEMA public FROM prepai_app")
-        conn.execute("GRANT USAGE ON SCHEMA public TO prepai_app")
+        for role in ("prepai_app", "prepai_platform"):
+            conn.execute(
+                sql.SQL("REVOKE CREATE ON SCHEMA public FROM {}").format(sql.Identifier(role))
+            )
+            conn.execute(
+                sql.SQL("GRANT USAGE ON SCHEMA public TO {}").format(sql.Identifier(role))
+            )
 
 
-def _write_env_file(path: Path, db_name: str, app_pw: str, migrator_pw: str, app_env: str) -> None:
+def _resolve_existing_password(env_path: Path, key: str, fallback: str) -> str:
+    if env_path.exists():
+        raw = dotenv_values(env_path).get(key)
+        if raw:
+            parsed = urlparse(raw)
+            if parsed.password:
+                return parsed.password
+    return fallback
+
+
+def _upsert_env_file(
+    path: Path,
+    db_name: str,
+    app_pw: str,
+    platform_pw: str,
+    migrator_pw: str,
+    app_env: str,
+) -> None:
+    platform_url = f"postgresql+psycopg://prepai_platform:{platform_pw}@{PG_HOST}:{PG_PORT}/{db_name}"
     if path.exists():
+        lines = path.read_text(encoding="utf-8").splitlines()
+        if not any(line.startswith("PLATFORM_DATABASE_URL=") for line in lines):
+            lines.append(f"PLATFORM_DATABASE_URL={platform_url}")
+            path.write_text("\n".join(lines) + "\n", encoding="utf-8")
         return
+
     jwt_secret = secrets.token_hex(32)
     content = (
         f"APP_ENV={app_env}\n"
         "APP_NAME=PrepAI API\n"
         "LOG_LEVEL=INFO\n"
         f"DATABASE_URL=postgresql+psycopg://prepai_app:{app_pw}@{PG_HOST}:{PG_PORT}/{db_name}\n"
+        f"PLATFORM_DATABASE_URL={platform_url}\n"
         f"MIGRATION_DATABASE_URL=postgresql+psycopg://prepai_migrator:{migrator_pw}@{PG_HOST}:{PG_PORT}/{db_name}\n"
         'CORS_ALLOWED_ORIGINS=["http://localhost:3000"]\n'
         "COOKIE_SAMESITE=lax\n"
@@ -97,24 +132,37 @@ def _write_env_file(path: Path, db_name: str, app_pw: str, migrator_pw: str, app
 
 
 def main() -> None:
-    """Create local dev/test roles, hardened DB privileges, and ignored .env files."""
-    app_pw = os.environ.get("PREPAI_APP_PASSWORD") or secrets.token_urlsafe(18)
-    migrator_pw = os.environ.get("PREPAI_MIGRATOR_PASSWORD") or secrets.token_urlsafe(18)
+    """Create/update 3 local DB roles, hardened DB privileges, and ignored .env files."""
+    dev_env = BACKEND_DIR / ".env"
+    test_env = BACKEND_DIR / ".env.test"
+
+    app_pw = os.environ.get("PREPAI_APP_PASSWORD") or _resolve_existing_password(
+        dev_env, "DATABASE_URL", secrets.token_urlsafe(18)
+    )
+    migrator_pw = os.environ.get("PREPAI_MIGRATOR_PASSWORD") or _resolve_existing_password(
+        dev_env, "MIGRATION_DATABASE_URL", secrets.token_urlsafe(18)
+    )
+    platform_pw = os.environ.get("PREPAI_PLATFORM_PASSWORD") or _resolve_existing_password(
+        dev_env, "PLATFORM_DATABASE_URL", secrets.token_urlsafe(18)
+    )
 
     with psycopg.connect(
         host=PG_HOST, port=PG_PORT, user=PG_ADMIN_USER, dbname="postgres", autocommit=True
     ) as conn:
         _ensure_role(conn, "prepai_migrator", migrator_pw)
         _ensure_role(conn, "prepai_app", app_pw)
+        _ensure_role(conn, "prepai_platform", platform_pw)
         _ensure_database(conn, "prepai_dev", "prepai_migrator")
         _ensure_database(conn, "prepai_test", "prepai_migrator")
 
     _harden_database_privileges("prepai_dev")
     _harden_database_privileges("prepai_test")
 
-    _write_env_file(BACKEND_DIR / ".env", "prepai_dev", app_pw, migrator_pw, "development")
-    _write_env_file(BACKEND_DIR / ".env.test", "prepai_test", app_pw, migrator_pw, "test")
-    print("Bootstrapped prepai_migrator, prepai_app, prepai_dev, and prepai_test on PostgreSQL 16.")
+    _upsert_env_file(dev_env, "prepai_dev", app_pw, platform_pw, migrator_pw, "development")
+    _upsert_env_file(test_env, "prepai_test", app_pw, platform_pw, migrator_pw, "test")
+    print(
+        "Bootstrapped prepai_migrator, prepai_app, prepai_platform, prepai_dev, and prepai_test on PG 16."
+    )
 
 
 if __name__ == "__main__":

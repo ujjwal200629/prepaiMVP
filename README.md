@@ -77,7 +77,7 @@ To prevent documentation drift for a solo founder while keeping core technical s
 | 2026-12-12 | Local Drive & Runtime Layout | Python 3.11.9 `.venv`, PostgreSQL 16 (port `5433`), PG 18 disabled, Ollama + caches on `D:` |
 | 2026-12-12 | Capacity & Legal | `6 hours/week` initial roadmap; OPC/Pvt Ltd before first pilot agreement; pilot budget post-commitment |
 | 2026-12-12 | `pgvector` Deferral | Do not install unsigned community DLL; defer `pgvector` to Phase 2 using official Option B source build after checking `C:` space |
-| 2026-12-12 | Dual DB Roles & Fail-Closed RLS | Separate `prepai_migrator` (owner) and low-privilege `prepai_app` (non-owner, `NOSUPERUSER NOBYPASSRLS`); RLS must fail closed |
+| 2026-12-12 | Dual DB Roles & Fail-Closed RLS | Separate `prepai_migrator` (owner), `prepai_app` (tenant DML), and `prepai_platform` (read-only cross-tenant role), all `NOSUPERUSER NOBYPASSRLS`; `memberships` single source of truth; append-only `audit_logs` & `consent_records` |
 | 2026-12-12 | Phase 1 Security & Scope Trim | Add CSRF protection, strict CORS, `SameSite` cookies, login rate limiting; defer DPDP export/delete endpoints to Phase 6 (keep schema columns) & defer outbox/worker out of Slice 1.1 |
 | 2026-12-12 | Low-RAM Execution Rule | Machine has ~7.42 GB usable RAM; never run Next.js dev, Postgres, Ollama, and heavy test suites simultaneously |
 

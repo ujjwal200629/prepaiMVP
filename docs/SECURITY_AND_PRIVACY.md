@@ -8,32 +8,34 @@
 ## 1. Authentication Architecture (Option A)
 
 ### Password & Token Lifecycle
-1. **Password Hashing:** **Argon2id** via `pwdlib[argon2]` (`argon2-cffi`, MIT). Minimum password policy (`>= 10` chars, breached-password/basic entropy checks). Never use unmaintained `passlib`.
-2. **Access Token (JWT):** Short-lived (`15 minutes`) signed JWT (`PyJWT` / HS256 dev or RS256/EdDSA prod, secret from `.env`) containing `sub`, `tenant_id`, `role`, `jti`, `iat`, `exp`.
-3. **Refresh Token:** Cryptographically random opaque token stored hashed (`SHA-256`) in `refresh_sessions`, delivered in an `HttpOnly`, `SameSite=Lax`, `Secure` (prod) cookie scoped to `/api/v1/auth`.
+1. **Password Hashing:** **Argon2id ONLY** via `pwdlib[argon2]` (`PasswordHash((Argon2Hasher(),))`, MIT) plus DB `CHECK (password_hash LIKE '$argon2id$%')`. Rejects legacy hashers; minimum password policy (`>= 10` chars) enforced at registration. Never use unmaintained `passlib`.
+2. **Email Uniqueness & Generic Auth Errors:** `users` enforces per-tenant, case-insensitive, soft-delete-aware uniqueness `(tenant_id, lower(email)) WHERE deleted_at IS NULL`. Login always returns the identical generic error (`"Invalid credentials."`) for unknown tenant, unknown email, and wrong password.
+3. **Access Token (JWT):** Short-lived (`15 minutes`) signed JWT (`PyJWT` / HS256 dev or RS256/EdDSA prod, secret from `.env`) containing `sub`, `tenant_id`, `role`, `jti`, `iat`, `exp`.
+4. **Refresh Token:** Cryptographically random opaque token stored hashed (`SHA-256`) in `refresh_sessions`, delivered in an `HttpOnly`, `SameSite=Lax`, `Secure` (prod) cookie scoped to `/api/v1/auth`.
    - **Rotation & Reuse Detection:** Every refresh rotates the token and revokes the old record; reusing a revoked refresh token invalidates the entire session family.
-4. **DB-Backed Email OTP:**
+5. **DB-Backed Email OTP:**
    - 6-digit OTP stored hashed (`SHA-256` with server secret/salt) in `email_otps`, `10-minute` TTL, max `5` verification attempts, per-email & per-IP rate limiting.
 
-### RBAC Roles
+### RBAC Roles (Single Source of Truth: `memberships`)
 | Role | Scope | Allowed Actions |
 | :--- | :--- | :--- |
-| `student` | Own records inside own `tenant_id` | Roadmap, daily plan, assessments, projects, mentor, passport sharing, own privacy export/delete |
+| `student` | Own records inside own `tenant_id` | Roadmap, daily plan, assessments, projects, mentor, passport sharing, own privacy consent |
 | `university_staff` | Read-only within own `tenant_id` | View cohort dashboards, batch skill gaps, student readiness (no tenant billing/admin edits) |
 | `university_admin` | Tenant management within own `tenant_id` | Cohort views, CSV exports, batch/invite management (cannot author PrepAI curriculum/assessments) |
-| `super_admin` | Cross-tenant platform operations | Tenant onboarding, note/question/opportunity QA verification, AI budgets, audit logs (all writes logged) |
+| `super_admin` | Platform operations via read-only `prepai_platform` role | Created **only** via `prepai_migrator` bootstrap script (never via app/API); read-only cross-tenant access requires verified `super_admin` membership + explicit target `tenant_id` + atomic `audit_logs` write |
 
 ---
 
 ## 2. Multi-Tenant Data Isolation (Defense in Depth)
 
-1. **Application Layer:** FastAPI dependency derives `tenant_id` strictly from the verified JWT/session (`membership` check), **never** from client request body/query params (except `super_admin` explicitly scoped endpoints).
-2. **Dual Database Roles & Fail-Closed RLS:**
-   - Migrations run under **`prepai_migrator`** (schema owner, `NOSUPERUSER NOBYPASSRLS`).
-   - FastAPI runtime runs under **`prepai_app`** (low-privilege DML-only role, **not** table owner, `NOSUPERUSER NOBYPASSRLS`).
-   - Every tenant-owned table enforces `ENABLE ROW LEVEL SECURITY` + `FORCE ROW LEVEL SECURITY` matching `NULLIF(current_setting('app.current_tenant_id', true), '')::uuid`. If `app.current_tenant_id` is unset or empty, RLS **fails closed** (returns 0 rows / rejects writes).
-3. **Cache Keys:** Any in-process or future cache keys must include `tenant_id` prefix; never share cross-tenant prompt caches containing student PII.
-4. **Automated Gate:** Starting in Slice 1.1, tests execute directly as `prepai_app` proving non-ownership, fail-closed RLS when `app.current_tenant_id` is absent, and zero cross-tenant read/write leakage.
+1. **Application Layer:** FastAPI dependency derives `tenant_id` strictly from the verified JWT/session (`memberships` check), **never** from client request body/query params.
+2. **Three-Role Database Separation & Fail-Closed RLS (No `BYPASSRLS`):**
+   - **`prepai_migrator`:** Schema owner (`NOSUPERUSER NOBYPASSRLS`) for Alembic migrations and first `super_admin` bootstrap.
+   - **`prepai_app`:** Low-privilege tenant runtime role (`NOSUPERUSER NOBYPASSRLS`, not owner). `tenants` is restricted to `SELECT (id, slug, name, status)`; `memberships` `WITH CHECK` rejects `role = 'super_admin'`; `consent_records` and `audit_logs` are append-only (`SELECT, INSERT` only).
+   - **`prepai_platform`:** Separate read-only connection pool (`NOSUPERUSER NOBYPASSRLS`) with `SELECT`-only policies on domain tables and `SELECT, INSERT` on `audit_logs`. Used exclusively by `enter_platform_admin_context`, which enforces `memberships.role == 'super_admin'` in Python before opening the platform pool, scopes the transaction to `target_tenant_id`, and writes an `audit_logs` entry carrying `target_tenant_id`. Future platform writes require separate audited actions.
+   - All `tenant_id` tables enforce `ENABLE ROW LEVEL SECURITY` + `FORCE ROW LEVEL SECURITY` via shared helper [`backend/app/db/rls.py`](file:///d:/prepaiMVP/backend/app/db/rls.py). When `app.current_tenant_id` is unset or empty, RLS **fails closed**; `prepai_app` ignores any spoofed platform GUCs.
+3. **Cache & Pool Hygiene:** Transaction-local `set_config(..., true)` ensures zero tenant or platform context leakage across pooled connections after commit or rollback. Never share cross-tenant prompt caches containing student PII.
+4. **Automated Gate:** Tests run directly as `prepai_app` and `prepai_platform` proving non-ownership, fail-closed RLS, GUC spoof resistance, append-only `audit_logs`/`consent_records`, pooled connection isolation, and zero cross-tenant read/write leakage.
 
 ---
 

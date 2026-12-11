@@ -19,6 +19,7 @@ def test_settings_rejects_wildcard_cors_with_credentials() -> None:
         Settings(
             app_env="development",
             database_url="postgresql+psycopg://prepai_app:pw@127.0.0.1:5433/prepai_test",
+            platform_database_url="postgresql+psycopg://prepai_platform:pw@127.0.0.1:5433/prepai_test",
             migration_database_url="postgresql+psycopg://prepai_migrator:pw@127.0.0.1:5433/prepai_test",
             cors_allowed_origins=["*"],
         )
@@ -30,6 +31,7 @@ def test_settings_rejects_missing_jwt_secret_in_production() -> None:
         Settings(
             app_env="production",
             database_url="postgresql+psycopg://prepai_app:pw@127.0.0.1:5433/prepai_test",
+            platform_database_url="postgresql+psycopg://prepai_platform:pw@127.0.0.1:5433/prepai_test",
             migration_database_url="postgresql+psycopg://prepai_migrator:pw@127.0.0.1:5433/prepai_test",
             jwt_secret_key=None,
         )
@@ -40,6 +42,7 @@ def test_settings_defaults_enforce_samesite_lax_and_rate_limit_bounds() -> None:
     settings = Settings(
         app_env="test",
         database_url="postgresql+psycopg://prepai_app:pw@127.0.0.1:5433/prepai_test",
+        platform_database_url="postgresql+psycopg://prepai_platform:pw@127.0.0.1:5433/prepai_test",
         migration_database_url="postgresql+psycopg://prepai_migrator:pw@127.0.0.1:5433/prepai_test",
     )
     assert settings.cookie_samesite == "lax"
