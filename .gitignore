@@ -18,8 +18,7 @@ htmlcov/
 
 # Environment variables (keep templates)
 .env
-.env.local
-.env.*.local
+.env.*
 !.env.example
 
 # Frontend build outputs
@@ -27,6 +26,8 @@ htmlcov/
 out/
 dist/
 build/
+*.tsbuildinfo
+next-env.d.ts
 
 # AI / ML model files & caches
 *.gguf
