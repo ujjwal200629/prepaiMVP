@@ -1,0 +1,59 @@
+# PrepAI — Execution Roadmap & Phase 1 Backlog
+
+> **Merged From (Section 8):** `DEVELOPMENT_ROADMAP.md`, `IMPLEMENTATION_BACKLOG.md`  
+> **Founder Capacity Calibration:** **~6 hours/week** initially with AI coding assistance (~25 hours/month).  
+> **Discipline Rule:** Do not start Phase $N+1$ until Phase $N$ runs locally, passes all automated tests, and passes manual/Playwright walkthroughs.
+
+---
+
+## 1. Realistic Timeline Calibration (6 Hours/Week)
+
+Original baseline assumed general part-time (~15–20 hrs/wk = 30–45 weeks). At **6 hours/week**, realistic ranges are:
+
+| Phase | Scope Summary | Est. Effort (hrs) | Calendar Duration (@ 6 hrs/wk) | Key Exit Deliverable |
+| :---: | :--- | :---: | :---: | :--- |
+| **1** | Foundation: Dual DB roles (`prepai_migrator` vs `prepai_app`), fail-closed RLS, Auth (Option A + CSRF/CORS/SameSite/rate-limit), RBAC, Consent, Audit, `LLMProvider` (`MockProvider`), minimal `SIMULATED` portal shells (no `pgvector`, outbox/worker & DPDP export/delete endpoints deferred) | 30–45 hrs | **5–8 weeks** | Working login for 3 roles, passing fail-closed RLS tests as `prepai_app`, synthetic seeded demo |
+| **2** | Learning Intelligence: Data Analyst Skill Graph (40–60 skills), Initial Diagnostic, 4-Stage Evidence, Deterministic Daily Planner (25m), Notes & Grounded Mentor, Ollama | 48–72 hrs | **8–12 weeks** | Student takes baseline, gets roadmap + 25-min daily plan, reads approved notes, queries grounded mentor |
+| **3** | Assessment & Projects: Variant Bank, Timed Tests, Sandboxed SQL Grader, Monthly Project Milestones, Read-Only GitHub Link, Career Passport v1 | 60–84 hrs | **10–14 weeks** | **PILOT-CREDIBLE MILESTONE:** Stage 3 & Stage 4 evidence live in Career Passport |
+| **4** | Career Intelligence & Interviews: 4A Text Interview + 6-Dim Report, Curated Skill-Gap Table -> 4B Turn-Based Voice (`faster-whisper` + `Kokoro`) | 48–72 hrs | **8–12 weeks** | End-to-end interview anchored in student records with retention-safe audio controls |
+| **5** | Opportunity Intelligence: Curated Verified DB (20–50 entries), Admin Verification Gate, Deterministic Eligibility Gaps, Application Tracker & Deadlines | 36–54 hrs | **6–9 weeks** | Verified opportunities with gap explanations and reminders |
+| **6** | University Analytics & Pilot Hardening: Dept/Batch Heatmaps, At-Risk List, CSV Exports, AI Budgets, Backups, Monitoring, DPDP Legal Readiness | 48–72 hrs | **8–12 weeks** | Pilot-ready hosted deployment on 1,500–5,000 INR/mo infrastructure |
+
+- **Time to Pilot-Credible Product (Phases 1–3):** **~24–35 weeks (~5.5–8 months)** at 6 hrs/week. *(Can be compressed to ~12–16 weeks if weekly commitment increases to 12–15 hrs/wk or Phase 3 launches with SQL + MCQ first before full GitHub/defence UI).*
+- **Time to Full MVP (Phases 1–6):** **~46–68 weeks (~11–16 months)** at 6 hrs/week.
+
+---
+
+## 2. Phase-by-Phase Risks & Mitigations
+
+| Phase | Primary Risk | Mitigation |
+| :---: | :--- | :--- |
+| **1** | Tenant leak or RLS bypass via ORM connection pooling | `FORCE ROW LEVEL SECURITY`, non-superuser DB role, automated cross-tenant tests in CI |
+| **2** | Weak 3B–4B local model output in live mentor/notes | Offline batch note generation + human approval gate; short, cited retrieval prompts |
+| **3** | Unsafe SQL execution or over-complex project grading | Separate read-only DuckDB/SQLite subprocess with 2s timeout; LLM feedback strictly advisory |
+| **4** | High voice latency on 7.42 GB RAM / accent bias | Ship text interview first (4A); push-to-talk + transcript edit; never score accent/speed |
+| **5** | Expired or unverified opportunity listings eroding trust | Human `super_admin` verification gate + auto-expiry cron |
+| **6** | DPDP non-compliance / slow college sales | Secure pilot champion before Phase 3; incorporate OPC/Pvt Ltd + legal DPA review before real students |
+
+---
+
+## 3. Phase 1 Implementation Backlog (Approved Trim — Tests First Per Slice)
+
+*Goal: Build and verify Phase 1 in small, independently testable slices (~5–8 weeks at 6 hrs/wk). Write tests before implementation for every slice, commit after each slice, and keep memory usage sequential on ~7.42 GB RAM.*
+
+1. **Slice 1.1 — Project Bootstrap, Dual DB Roles & Fail-Closed RLS Proof**
+   - Reuse root Python 3.11.9 `.venv` (`d:\prepaiMVP\.venv`) + FastAPI skeleton + Next.js App Router + Tailwind minimal shell in `frontend/`.
+   - Configure `.env.example`, structured JSON logging, Pydantic settings (strict CORS + SameSite/CSRF settings), Alembic setup on PostgreSQL 16 (port `5433`, **no `pgvector`**).
+   - Provision two roles: `prepai_migrator` (schema owner, `NOSUPERUSER NOBYPASSRLS`) and `prepai_app` (low-privilege DML-only, **not** table owner, `NOSUPERUSER NOBYPASSRLS`).
+   - First Alembic migration + `pytest` suite running as `prepai_app` proving non-ownership, cross-tenant RLS isolation, and **fail-closed RLS** when `app.current_tenant_id` is unset/empty; `Vitest` smoke test on frontend.
+2. **Slice 1.2 — Core Phase 1 Schema, RLS & Migrations**
+   - Alembic migration `0002_phase1_core`: `tenants`, `users`, `memberships`, `refresh_sessions`, `email_otps`, `consent_records`, `student_profiles`, `audit_logs` (with `deleted_at` & `retention_until` ready for Phase 6 DPDP endpoints; outbox `events` & `jobs` deferred to Phase 2).
+   - Enable & force fail-closed RLS policies on all tenant-owned tables + grant DML-only to `prepai_app`.
+3. **Slice 1.3 — Option A Auth, CSRF, Rate Limiting, RBAC & Consent**
+   - Argon2id (`pwdlib[argon2]`), JWT access tokens, `HttpOnly` + `SameSite=Lax` refresh cookies with rotation & reuse revocation, CSRF token/Origin guard on cookie auth routes, strict CORS, login/OTP sliding-window rate limiting, DB email OTP (console sender flagged `SIMULATED`), RBAC, audit logging, and consent endpoints.
+   - *(DPDP export/delete endpoints deferred to Phase 6.)*
+4. **Slice 1.4 — `LLMProvider` (`MockProvider`) & Minimal `SIMULATED` Portal Shells**
+   - Implement `LLMProvider` interface + `MockProvider` + disabled `HostedProvider` stub (no background worker/outbox required yet).
+   - Seed 2 synthetic universities (`Tenant A`, `Tenant B`) and build minimal labelled `SIMULATED` shells for Student, University, and Super Admin portals + `/login`, `/register`, `/verify-otp`, `/student/consent`.
+5. **Slice 1.5 — Phase 1 Verification Gate**
+   - Run full `pytest` (auth rotation, CSRF, rate-limit, OTP lockout, RBAC matrix, **cross-tenant & fail-closed RLS as `prepai_app`**, migration up/down), `Vitest`, and sequential `Playwright` walkthrough across all 3 portals.

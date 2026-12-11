@@ -1,0 +1,55 @@
+# PrepAI — Testing, Deployment & Monitoring Operations
+
+> **Merged From (Section 8):** `TESTING_STRATEGY.md`, `DEPLOYMENT_ARCHITECTURE.md`, `MONITORING_AND_MAINTENANCE.md`  
+> **Rule:** Keep a runnable, test-verified application after every single phase.
+
+---
+
+## 1. Testing Strategy (Mandatory Phase Gates)
+
+### Tooling (All Zero-Cost OSS — `[VERIFY]` versions at install)
+- **Backend Unit & Integration:** `pytest`, `pytest-asyncio`, `httpx` (`TestClient` / `AsyncClient`).
+- **Frontend Unit & Component:** `Vitest` + React Testing Library.
+- **End-to-End Browser:** `Playwright` (headless Chromium against running local FastAPI + Next.js + seeded PostgreSQL 16).
+- **CI:** GitHub Actions (free tier for public repos / limited free minutes on private repos `[VERIFY]`).
+
+### Mandatory Test Categories by Phase
+| Test Category | What It Proves | Required From |
+| :--- | :--- | :---: |
+| **Dual DB Role & Fail-Closed RLS Tests** | Tests execute as low-privilege `prepai_app` (non-owner, `NOSUPERUSER NOBYPASSRLS`); prove querying/inserting without `app.current_tenant_id` fails closed and Tenant A cannot read/write Tenant B rows | **Phase 1 (Slice 1.1)** |
+| **RBAC, CSRF & Rate-Limit Security Tests** | Student blocked from `/university/*` and `/admin/*`; refresh token reuse revokes family; CSRF/Origin enforced; login rate limits & OTP lockout work | **Phase 1** |
+| **Migration Tests** | Alembic `upgrade head` -> `downgrade` -> `upgrade head` succeeds cleanly on empty DB under `prepai_migrator` | **Phase 1 (Slice 1.1)** |
+| **Deterministic Planner & Evidence Tests** | Fixed student states produce reproducible 25-min daily plans; Stage 1/2 cannot auto-promote to Stage 3/4 | **Phase 2** |
+| **Mentor Grounding Tests** | Mentor responses include record citations and reject prompt-injected instructions | **Phase 2** |
+| **SQL Sandbox Escape & Grader Tests** | Known correct/wrong SQL grading accuracy; timeouts kill slow queries (`SELECT` recursive/cartesian); DDL/file/network blocked | **Phase 3** |
+| **Consent & Retention Tests** | Voice consent enforcement; expired OTP/audio retention purge deletes raw files | **Phase 4** |
+| **Opportunity Verification & Expiry Tests** | Unverified listings hidden; expired deadlines auto-archived; eligibility gap math exact | **Phase 5** |
+
+> **Low-RAM Execution Discipline (~7.42 GB usable RAM):** Never run `next dev`, PostgreSQL, Ollama, and heavy Playwright/Vitest/pytest suites simultaneously. Run backend `pytest`, frontend `Vitest`, and `next build` sequentially, stopping background servers afterward.
+
+---
+
+## 2. Deployment Architecture (Zero-Cost Demo vs. Real-Student Pilot)
+
+### Stage A: Local Development & Synthetic Demos (`0 INR/month`)
+- **Frontend:** Next.js local dev/build (`localhost:3000`) or **Cloudflare Pages** free tier (commercial use permitted `[VERIFY]`; static/client export or compatible edge adapter — **never Vercel Hobby**, which prohibits commercial SaaS `[VERIFY]`).
+- **Backend + DB:** Local laptop (FastAPI + Python 3.11.9 `.venv` on `D:`, native PostgreSQL 16 + `pgvector`, Ollama on `D:\Ollama` with `OLLAMA_MODELS=D:\ollama-models`).
+- **Free Demo Hosting Option (Synthetic Data Only):** Oracle Cloud Always Free ARM (`2 OCPUs, 12 GB RAM` `[VERIFY]`, requires card verification and risks idle reclamation) or Render + Neon free tiers (sleep/cold starts, no real student data).
+
+### Stage B: Real-Student Pilot Hosting (`~1,500–5,000 INR/month` — Approved Only After Pilot Commitment)
+- **Strict Rule:** Do **not** host real student PII on auto-pausing free tiers without automated backups or unclear DPDP terms.
+- **Target Pilot Stack (`[VERIFY]` exact vendor pricing before purchase):**
+  - Small reliable Linux VM (2–4 vCPU, 4–8 GB RAM) running FastAPI + Worker + Caddy/Nginx TLS (`~500–2,000 INR/mo`).
+  - Managed PostgreSQL 16 + `pgvector` with automated daily backups & PITR (`~0–2,000 INR/mo`).
+  - Cloudflare Pages frontend + custom domain (`~800–1,500 INR/yr`) + Brevo/Resend transactional email OTP (`0 INR` free tier `[VERIFY]`).
+  - Non-training commercial LLM API with hard per-tenant caps (`~500–3,000 INR/mo` for 30–100 students with pre-generated cached notes).
+
+---
+
+## 3. Monitoring, Backups & Maintenance (Low-RAM Friendly)
+
+Skip heavy Prometheus + Grafana locally (`7.42 GB` RAM). Use lightweight observability:
+1. **Structured JSON Logs:** Request ID, `tenant_id`, `user_id`, route, status, latency, error tracebacks.
+2. **Health Endpoint (`/api/v1/health`):** Verifies Postgres connectivity, `pgvector` availability, worker heartbeat (`jobs` table age), and active `LLMProvider`.
+3. **Error Tracking & Uptime (Pilot):** **Sentry** free tier (`[VERIFY]`) + **Uptime Kuma** (MIT, lightweight self-hosted) for endpoint alerts.
+4. **Backup & Restore Runbook (Pilot):** Daily encrypted `pg_dump` (with checksum verification) stored off-host (e.g., Cloudflare R2 free tier `[VERIFY]` or encrypted object storage) + monthly tested restore drill before onboarding any university cohort.

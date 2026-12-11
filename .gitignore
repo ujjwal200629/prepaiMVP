@@ -1,0 +1,72 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Python virtual environments & caches
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Environment variables (keep templates)
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# Frontend build outputs
+.next/
+out/
+dist/
+build/
+
+# AI / ML model files & caches
+*.gguf
+*.bin
+*.safetensors
+*.onnx
+*.pt
+*.pth
+*.ckpt
+*.tflite
+models/
+ollama-models/
+
+# Database dumps, local DB files & backups
+*.dump
+*.dump.*
+*.bak
+*.sql.gz
+*.sql.bz2
+*.sqlite
+*.sqlite3
+*.db
+*.duckdb
+*.duckdb.wal
+dumps/
+data/dumps/
+backups/
+
+# Uploads, recordings & generated runtime artifacts
+uploads/
+recordings/
+*.wav
+*.mp3
+*.webm
+logs/
+*.log
+
+# Testing & tooling
+playwright-report/
+test-results/
+coverage/
+.DS_Store
+Thumbs.db
