@@ -9,20 +9,22 @@
 
 ### Password & Token Lifecycle
 1. **Password Hashing:** **Argon2id ONLY** via `pwdlib[argon2]` (`PasswordHash((Argon2Hasher(),))`, MIT) plus DB `CHECK (password_hash LIKE '$argon2id$%')`. Rejects legacy hashers; minimum password policy (`>= 12` chars) enforced at registration. Never use unmaintained `passlib`.
-2. **Email Uniqueness & Generic Auth Errors:** `users` enforces per-tenant, case-insensitive, soft-delete-aware uniqueness `(tenant_id, lower(email)) WHERE deleted_at IS NULL`. Register, OTP verification, and login return non-enumerating generic responses with equalized Argon2id timing.
-3. **Access Token (JWT) — Memory Only:** Short-lived signed JWT (`PyJWT`, **algorithm pinned** to `HS256` in dev/MVP, never `alg=none`) returned in JSON response body, kept **in JavaScript memory only** (`never localStorage`), and sent via `Authorization: Bearer <token>`.
+2. **Email Uniqueness & Generic Auth Errors:** `users` enforces per-tenant, case-insensitive, soft-delete-aware uniqueness `(tenant_id, lower(email)) WHERE deleted_at IS NULL`. Register, OTP verification, and login return non-enumerating generic responses; `/register` performs best-effort timing equalization (Argon2id + HMAC + background email dispatch; measured 50-run/path medians: `119.04ms–138.52ms` across paths) rather than guaranteed constant-time execution.
+3. **Access Token (JWT) — Memory Only:** Short-lived signed JWT (`PyJWT`, **algorithm pinned** to `HS256` in dev/MVP, never `alg=none`, requiring `iss`, `aud`, `sub`, `tenant_id`, `role`, `jti`, `iat`, `exp`) returned in JSON response body, kept **in JavaScript memory only** (`never localStorage`), and sent via `Authorization: Bearer <token>`.
    - Standard roles: **`15 minutes`** TTL.
-   - `super_admin` (authenticating via `prepai-platform` tenant): shorter **`10 minutes`** access TTL and **`8 hours`** max refresh TTL.
+   - `super_admin` (authenticating via `prepai-platform` tenant): shorter **`10 minutes`** access TTL and **`8 hours`** max refresh TTL. Blocked in `production` by default (`ALLOW_SUPER_ADMIN_LOGIN_WITHOUT_MFA_IN_PROD=false`) until pre-pilot TOTP MFA ships; platform tenant uses stricter rate limiting (`3` attempts / `15 min`) and returns the exact same generic error as unknown tenants.
 4. **Refresh Token (`HttpOnly` Cookie) & Grace Window:** Cryptographically random opaque token stored HMAC/SHA-256 hashed in `refresh_sessions`, delivered in an `HttpOnly`, `SameSite=Lax`, `Secure` (forced `True` outside `development`) cookie with narrow `Path="/api/v1/auth"`.
-   - **Rotation, 10s Grace Window & Reuse Detection:** Normal refresh rotates `S1 -> S2`. Concurrent-tab reuse of `S1` within a `~10s` grace window issues a sibling session without revoking the family (single grace use); replay after the grace window (or on a logged-out/second-grace token) immediately revokes the entire `family_id` and records `refresh_token_reuse_detected` in `audit_logs`.
+   - **Rotation, 10s Grace Window & Reuse Detection:** Normal refresh rotates `S1 -> S2`. Concurrent-tab reuse of `S1` within a `~10s` grace window is permitted **once** (`rotated -> rotated_grace_used`) without revoking the family; any second replay inside or replay after the grace window (or on a logged-out token) immediately revokes the entire `family_id`, issues no child tokens, and records `refresh_token_reuse_detected` in `audit_logs`.
    - **Active Membership Recheck:** `/refresh` and every sensitive authenticated RBAC dependency re-verify active `users` (`deleted_at IS NULL`) and `memberships` (`is_active IS TRUE`, `deleted_at IS NULL`) rows in PostgreSQL.
-5. **Production Cookie Plan:** Frontend and `/api/*` backend MUST share the **same parent site/domain** (e.g., `app.prepai.in` + `api.prepai.in` or single-origin reverse proxy `app.prepai.in/api/*`) so `SameSite=Lax` refresh cookies never suffer cross-site/third-party cookie blocking.
-6. **CSRF Scope:** Access tokens use `Authorization` headers (not auto-submitted cookies), so CSRF protection (double-submit `X-CSRF-Token` + `Origin` check) applies strictly to **cookie-authenticated endpoints** (`/api/v1/auth/refresh`, `/api/v1/auth/logout`).
-7. **DB-Backed Email OTP:**
+5. **Production Cookie Plan:** Frontend and `/api/*` backend MUST share the **same parent site/domain** (e.g., `app.prepai.in` + `api.prepai.in` with matching domain or single-origin reverse proxy `app.prepai.in/api/*`) so `SameSite=Lax` refresh cookies never suffer cross-site/third-party cookie blocking.
+6. **CSRF Scope:** Access tokens use `Authorization` headers (not auto-submitted cookies), so CSRF protection (signed double-submit `X-CSRF-Token` + strict `Origin` header check rejecting missing or unlisted `Origin`) applies strictly to **cookie-authenticated endpoints** (`/api/v1/auth/refresh`, `/api/v1/auth/logout`). Header-authenticated routes require no CSRF token.
+7. **DB-Backed Email OTP & Non-Durable Delivery Caveat:**
    - 6-digit OTP (`secrets.randbelow`) stored HMAC-SHA256 hashed in `email_otps` using a **separate `OTP_HMAC_KEYS` secret** (never the JWT secret) plus key ID **`kid`** (`key_id`) for rotation, `10-minute` TTL, max `5` verification attempts, single-use.
    - `ConsoleEmailSender` (`SIMULATED`) never logs OTP values outside `app_env == "development"`.
-8. **Log Redaction & Audit Throttling:** Request logs (`prepai.http`) never record `Cookie` headers, `Authorization` headers, or auth request bodies. Unknown-tenant login failures log to `prepai.security` (never writing tenant `audit_logs` rows); known-tenant failed-login `audit_logs` writes are rate-limited.
-9. **Pre-Pilot Mandatory Backlog Items:** **TOTP MFA** for `super_admin` and `university_admin` and **self-service password reset** must ship before any real-student pilot.
+   - **Delivery Caveat:** FastAPI `BackgroundTasks` email dispatch in Phase 1 is **not durable** (tasks are lost on process crash/restart) and will move to the transactional PostgreSQL outbox/worker in Phase 2.
+8. **Rate Limiting Interface & Proxy Trust:** Rate limiting sits behind a `RateLimiter` interface (in-memory sliding-window + exponential backoff now; per-IP and per-account without permanent victim account lockout), with `TRUST_PROXY_HEADERS=false` by default so `X-Forwarded-For` cannot be spoofed.
+9. **Log Redaction & Audit Throttling:** Request logs (`prepai.http`) never record `Cookie` headers, `Authorization` headers, or auth request bodies. Unknown-tenant login failures log to `prepai.security` (never writing tenant `audit_logs` rows); known-tenant failed-login `audit_logs` writes are rate-limited.
+10. **Pre-Pilot Mandatory Backlog Items:** **TOTP MFA** for `super_admin` and `university_admin` and **self-service password reset** must ship before any real-student pilot.
 
 ### RBAC Roles (Single Source of Truth: `memberships`)
 | Role | Scope | Allowed Actions |
@@ -58,7 +60,7 @@
 - **HTTP Hardening (Phase 1 Mandatory):**
   - **Strict CORS:** Explicit origin allowlist from `.env` (`CORS_ALLOWED_ORIGINS`), never `*` with credentials.
   - **CSRF Protection & SameSite Cookies:** Refresh cookie uses `HttpOnly`, `SameSite=Lax` (configurable `Secure`), plus CSRF token validation (`X-CSRF-Token` double-submit cookie) + `Origin`/`Referer` check on state-changing cookie endpoints (`/auth/refresh`, `/auth/logout`).
-  - **Login & Auth Rate Limiting:** Per-IP and per-account sliding-window rate limits on `/auth/login`, `/auth/register`, and `/auth/verify-otp` (and `/sql-run`, `/mentor` in Phases 2–3).
+  - **Login & Auth Rate Limiting:** Per-IP and per-account sliding-window rate limits on `/auth/login`, `/auth/register`, `/auth/verify-otp`, `/auth/accept-invite`, and `/auth/refresh` (and `/sql-run`, `/mentor` in Phases 2–3).
   - **Security Headers:** `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, and CSP in Next.js.
 - **Secrets & Uploads:** Zero secrets in git (`.env` ignored, `.env.example` committed). File uploads validate MIME/extension + strict size caps (`<= 5 MB` documents, `<= 10 MB` short voice turns in Phase 4) with randomized storage filenames outside web root.
 

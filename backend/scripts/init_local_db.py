@@ -105,6 +105,10 @@ def _upsert_env_file(
     otp_key = secrets.token_hex(32)
     extra_defaults = {
         "PLATFORM_DATABASE_URL": platform_url,
+        "TRUST_PROXY_HEADERS": "false",
+        "JWT_ISSUER": "prepai-api",
+        "JWT_AUDIENCE": "prepai-clients",
+        "ALLOW_SUPER_ADMIN_LOGIN_WITHOUT_MFA_IN_PROD": "false",
         "REFRESH_GRACE_WINDOW_SECONDS": "10",
         "SUPER_ADMIN_ACCESS_TTL_MINUTES": "10",
         "SUPER_ADMIN_REFRESH_TTL_HOURS": "8",
@@ -112,6 +116,9 @@ def _upsert_env_file(
         "OTP_HMAC_KEYS": f'{{"k1":"{otp_key}"}}',
         "OTP_TTL_MINUTES": "10",
         "OTP_MAX_ATTEMPTS": "5",
+        "INVITE_TTL_HOURS": "72",
+        "PLATFORM_LOGIN_RATE_LIMIT_MAX_ATTEMPTS": "3",
+        "PLATFORM_LOGIN_RATE_LIMIT_WINDOW_SECONDS": "900",
         "AUDIT_FAILED_LOGIN_MAX_PER_WINDOW": "5",
         "AUDIT_FAILED_LOGIN_WINDOW_SECONDS": "60",
     }
@@ -140,8 +147,12 @@ def _upsert_env_file(
         "COOKIE_DOMAIN=\n"
         "CSRF_COOKIE_NAME=prepai_csrf\n"
         "CSRF_HEADER_NAME=X-CSRF-Token\n"
+        "TRUST_PROXY_HEADERS=false\n"
         f"JWT_SECRET_KEY={jwt_secret}\n"
+        "JWT_ISSUER=prepai-api\n"
+        "JWT_AUDIENCE=prepai-clients\n"
         "JWT_ACCESS_TTL_MINUTES=15\n"
+        "ALLOW_SUPER_ADMIN_LOGIN_WITHOUT_MFA_IN_PROD=false\n"
         "REFRESH_TOKEN_TTL_DAYS=14\n"
         "REFRESH_GRACE_WINDOW_SECONDS=10\n"
         "SUPER_ADMIN_ACCESS_TTL_MINUTES=10\n"
@@ -150,8 +161,11 @@ def _upsert_env_file(
         f'OTP_HMAC_KEYS={{"k1":"{otp_key}"}}\n'
         "OTP_TTL_MINUTES=10\n"
         "OTP_MAX_ATTEMPTS=5\n"
+        "INVITE_TTL_HOURS=72\n"
         "LOGIN_RATE_LIMIT_MAX_ATTEMPTS=5\n"
         "LOGIN_RATE_LIMIT_WINDOW_SECONDS=300\n"
+        "PLATFORM_LOGIN_RATE_LIMIT_MAX_ATTEMPTS=3\n"
+        "PLATFORM_LOGIN_RATE_LIMIT_WINDOW_SECONDS=900\n"
         "AUDIT_FAILED_LOGIN_MAX_PER_WINDOW=5\n"
         "AUDIT_FAILED_LOGIN_WINDOW_SECONDS=60\n"
     )

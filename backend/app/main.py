@@ -5,15 +5,21 @@ from __future__ import annotations
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from sqlalchemy import text
 
 from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging
 from app.core.middleware import RequestContextAndSecurityMiddleware
+from app.core.rate_limit import InMemoryRateLimiter
+from app.db.platform import enter_platform_admin_context, get_platform_engine
 from app.db.session import check_db_health
 from app.domains.auth.dependencies import AuthenticatedPrincipal, require_roles
 from app.domains.auth.email_sender import ConsoleEmailSender, EmailSender
+from app.domains.auth.router import invites_router
 from app.domains.auth.router import router as auth_router
 from app.domains.auth.service import AuditWriteThrottle
+from app.domains.consents.router import require_required_consents
+from app.domains.consents.router import router as consents_router
 
 
 def create_app(
@@ -27,6 +33,7 @@ def create_app(
     app = FastAPI(title=active_settings.app_name, version="0.1.0")
     app.state.settings = active_settings
     app.state.email_sender = email_sender or ConsoleEmailSender()
+    app.state.rate_limiter = InMemoryRateLimiter()
     app.state.audit_throttle = AuditWriteThrottle(
         max_events=active_settings.audit_failed_login_max_per_window,
         window_seconds=active_settings.audit_failed_login_window_seconds,
@@ -37,7 +44,11 @@ def create_app(
         request: Request, exc: HTTPException
     ) -> JSONResponse:
         if isinstance(exc.detail, dict) and "error" in exc.detail:
-            return JSONResponse(status_code=exc.status_code, content=exc.detail)
+            return JSONResponse(
+                status_code=exc.status_code,
+                content=exc.detail,
+                headers=exc.headers,
+            )
         return JSONResponse(
             status_code=exc.status_code,
             content={
@@ -47,6 +58,7 @@ def create_app(
                     "request_id": getattr(request.state, "request_id", ""),
                 }
             },
+            headers=exc.headers,
         )
 
     app.add_middleware(
@@ -64,6 +76,8 @@ def create_app(
     app.add_middleware(RequestContextAndSecurityMiddleware)
 
     app.include_router(auth_router)
+    app.include_router(invites_router)
+    app.include_router(consents_router)
 
     @app.get("/api/v1/health")
     def health(request: Request) -> JSONResponse:
@@ -86,6 +100,19 @@ def create_app(
 
         return JSONResponse(status_code=status_code, content=payload)
 
+    @app.get("/api/v1/student/dashboard")
+    def student_dashboard(
+        principal: AuthenticatedPrincipal = Depends(require_required_consents),
+    ) -> dict[str, object]:
+        """Minimal consent-gated Student Portal shell (SIMULATED)."""
+        return {
+            "simulated": True,
+            "user_id": str(principal.user_id),
+            "tenant_id": str(principal.tenant_id),
+            "role": principal.role,
+            "dashboard": "SIMULATED_SHELL",
+        }
+
     @app.get("/api/v1/university/overview")
     def university_overview(
         principal: AuthenticatedPrincipal = Depends(
@@ -104,12 +131,39 @@ def create_app(
     def admin_tenants(
         principal: AuthenticatedPrincipal = Depends(require_roles("super_admin")),
     ) -> dict[str, object]:
-        """Minimal RBAC-gated Super Admin Portal shell (SIMULATED)."""
+        """Audited Super Admin tenant listing queried exclusively via prepai_platform (SIMULATED shell)."""
+        platform_engine = get_platform_engine(active_settings.platform_database_url)
+        with enter_platform_admin_context(
+            actor_user_id=principal.user_id,
+            platform_tenant_id=principal.tenant_id,
+            target_tenant_id=principal.tenant_id,
+            action="list_tenants",
+            reason="Super admin tenant directory view",
+            platform_engine=platform_engine,
+        ) as conn:
+            db_role = conn.execute(text("SELECT current_user")).scalar_one()
+            rows = conn.execute(
+                text(
+                    "SELECT id, slug, name, status, is_platform "
+                    "FROM tenants ORDER BY created_at ASC"
+                )
+            ).mappings().all()
+
         return {
             "simulated": True,
             "actor_id": str(principal.user_id),
             "role": principal.role,
-            "tenants_summary": "SIMULATED_SHELL",
+            "db_role": db_role,
+            "tenants": [
+                {
+                    "id": str(r["id"]),
+                    "slug": r["slug"],
+                    "name": r["name"],
+                    "status": r["status"],
+                    "is_platform": bool(r["is_platform"]),
+                }
+                for r in rows
+            ],
         }
 
     return app

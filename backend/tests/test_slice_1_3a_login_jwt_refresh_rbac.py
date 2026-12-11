@@ -110,9 +110,18 @@ def test_login_memory_jwt_httponly_cookie_and_generic_errors() -> None:
             data = ok.json()
             assert data["token_type"] == "bearer"
             assert data["expires_in"] == 900
-            claims = jwt.decode(data["access_token"], settings.jwt_secret_key, algorithms=["HS256"])
+            claims = jwt.decode(
+                data["access_token"],
+                settings.jwt_secret_key,
+                algorithms=["HS256"],
+                audience="prepai-clients",
+                issuer="prepai-api",
+            )
             assert claims["role"] == "student"
             assert claims["tenant_id"] == str(tid)
+            assert claims["iss"] == "prepai-api"
+            assert claims["aud"] == "prepai-clients"
+            assert claims["jti"]
             assert claims["exp"] - claims["iat"] == 900
 
             cookie_hdr = ok.headers["set-cookie"].lower()
@@ -160,7 +169,13 @@ def test_super_admin_login_via_platform_tenant_shorter_lifetimes() -> None:
             assert r.status_code == 200
             body = r.json()
             assert body["expires_in"] == 600
-            claims = jwt.decode(body["access_token"], settings.jwt_secret_key, algorithms=["HS256"])
+            claims = jwt.decode(
+                body["access_token"],
+                settings.jwt_secret_key,
+                algorithms=["HS256"],
+                audience="prepai-clients",
+                issuer="prepai-api",
+            )
             assert claims["role"] == "super_admin"
             assert claims["exp"] - claims["iat"] == 600
 
@@ -223,36 +238,88 @@ def test_refresh_rotation_grace_window_reuse_family_revocation_and_logout() -> N
                 json={"tenant_slug": slug, "email": "refresh@uni.edu", "password": "StrongStudentPassword123!"},
             )
             token_s1 = login_resp.cookies["prepai_refresh"]
+            csrf_1 = login_resp.cookies["prepai_csrf"]
 
             # 1. Tab 1 rotates S1 -> S2
-            r_tab1 = client.post("/api/v1/auth/refresh", headers={"Cookie": f"prepai_refresh={token_s1}"})
+            r_tab1 = client.post(
+                "/api/v1/auth/refresh",
+                headers={
+                    "Origin": "http://localhost:3000",
+                    "Cookie": f"prepai_refresh={token_s1}; prepai_csrf={csrf_1}",
+                    "X-CSRF-Token": csrf_1,
+                },
+            )
             assert r_tab1.status_code == 200
             token_s2 = r_tab1.cookies["prepai_refresh"]
+            csrf_2 = r_tab1.cookies["prepai_csrf"]
             assert token_s2 != token_s1
 
             # 2. Tab 2 sends S1 within 10s grace window -> succeeds without revoking S2!
-            r_tab2 = client.post("/api/v1/auth/refresh", headers={"Cookie": f"prepai_refresh={token_s1}"})
+            r_tab2 = client.post(
+                "/api/v1/auth/refresh",
+                headers={
+                    "Origin": "http://localhost:3000",
+                    "Cookie": f"prepai_refresh={token_s1}; prepai_csrf={csrf_2}",
+                    "X-CSRF-Token": csrf_2,
+                },
+            )
             assert r_tab2.status_code == 200
             token_s_grace = r_tab2.cookies["prepai_refresh"]
+            csrf_3 = r_tab2.cookies["prepai_csrf"]
 
             # Verify S2 is still valid after grace hit
-            r_s2_ok = client.post("/api/v1/auth/refresh", headers={"Cookie": f"prepai_refresh={token_s2}"})
+            r_s2_ok = client.post(
+                "/api/v1/auth/refresh",
+                headers={
+                    "Origin": "http://localhost:3000",
+                    "Cookie": f"prepai_refresh={token_s2}; prepai_csrf={csrf_3}",
+                    "X-CSRF-Token": csrf_3,
+                },
+            )
             assert r_s2_ok.status_code == 200
             token_s3 = r_s2_ok.cookies["prepai_refresh"]
+            csrf_4 = r_s2_ok.cookies["prepai_csrf"]
 
-            # 3. Real reuse after grace window (or second replay of S1) revokes entire family!
+            # 3. Real reuse after grace window revokes entire family!
             with migrator_engine.begin() as conn:
                 set_tenant_context(conn, tid)
                 conn.execute(
                     text("UPDATE refresh_sessions SET revoked_at = :past WHERE revoked_reason LIKE 'rotated%'"),
                     {"past": datetime.now(timezone.utc) - timedelta(seconds=30)},
                 )
-            replay = client.post("/api/v1/auth/refresh", headers={"Cookie": f"prepai_refresh={token_s1}"})
+            replay = client.post(
+                "/api/v1/auth/refresh",
+                headers={
+                    "Origin": "http://localhost:3000",
+                    "Cookie": f"prepai_refresh={token_s1}; prepai_csrf={csrf_4}",
+                    "X-CSRF-Token": csrf_4,
+                },
+            )
             assert replay.status_code == 401
 
             # Family revoked: neither token_s3 nor token_s_grace works anymore
-            assert client.post("/api/v1/auth/refresh", headers={"Cookie": f"prepai_refresh={token_s3}"}).status_code == 401
-            assert client.post("/api/v1/auth/refresh", headers={"Cookie": f"prepai_refresh={token_s_grace}"}).status_code == 401
+            assert (
+                client.post(
+                    "/api/v1/auth/refresh",
+                    headers={
+                        "Origin": "http://localhost:3000",
+                        "Cookie": f"prepai_refresh={token_s3}; prepai_csrf={csrf_4}",
+                        "X-CSRF-Token": csrf_4,
+                    },
+                ).status_code
+                == 401
+            )
+            assert (
+                client.post(
+                    "/api/v1/auth/refresh",
+                    headers={
+                        "Origin": "http://localhost:3000",
+                        "Cookie": f"prepai_refresh={token_s_grace}; prepai_csrf={csrf_4}",
+                        "X-CSRF-Token": csrf_4,
+                    },
+                ).status_code
+                == 401
+            )
 
         with migrator_engine.connect() as conn:
             set_tenant_context(conn, tid)
@@ -269,9 +336,27 @@ def test_refresh_rotation_grace_window_reuse_family_revocation_and_logout() -> N
                 json={"tenant_slug": slug, "email": "refresh@uni.edu", "password": "StrongStudentPassword123!"},
             )
             tok = login2.cookies["prepai_refresh"]
-            out = client2.post("/api/v1/auth/logout", headers={"Cookie": f"prepai_refresh={tok}"})
+            csrf_out = login2.cookies["prepai_csrf"]
+            out = client2.post(
+                "/api/v1/auth/logout",
+                headers={
+                    "Origin": "http://localhost:3000",
+                    "Cookie": f"prepai_refresh={tok}; prepai_csrf={csrf_out}",
+                    "X-CSRF-Token": csrf_out,
+                },
+            )
             assert out.status_code == 200
-            assert client2.post("/api/v1/auth/refresh", headers={"Cookie": f"prepai_refresh={tok}"}).status_code == 401
+            assert (
+                client2.post(
+                    "/api/v1/auth/refresh",
+                    headers={
+                        "Origin": "http://localhost:3000",
+                        "Cookie": f"prepai_refresh={tok}; prepai_csrf={csrf_out}",
+                        "X-CSRF-Token": csrf_out,
+                    },
+                ).status_code
+                == 401
+            )
     finally:
         with migrator_engine.begin() as conn:
             set_tenant_context(conn, tid)
@@ -337,7 +422,18 @@ def test_rbac_dependencies_and_active_membership_recheck() -> None:
                     {"uid": str(student_uid)},
                 )
             assert client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {stu_jwt}"}).status_code == 401
-            assert client.post("/api/v1/auth/refresh", headers={"Cookie": f"prepai_refresh={stu_refresh}"}).status_code == 401
+            csrf = stu_login["csrf_token"] if "csrf_token" in stu_login else client.cookies.get("prepai_csrf", "")
+            assert (
+                client.post(
+                    "/api/v1/auth/refresh",
+                    headers={
+                        "Origin": "http://localhost:3000",
+                        "Cookie": f"prepai_refresh={stu_refresh}; prepai_csrf={csrf}",
+                        "X-CSRF-Token": csrf,
+                    },
+                ).status_code
+                == 401
+            )
     finally:
         with migrator_engine.begin() as conn:
             set_tenant_context(conn, tid)
@@ -346,4 +442,221 @@ def test_rbac_dependencies_and_active_membership_recheck() -> None:
             conn.execute(text("DELETE FROM memberships WHERE tenant_id = :tid"), {"tid": str(tid)})
             conn.execute(text("DELETE FROM users WHERE tenant_id = :tid"), {"tid": str(tid)})
             conn.execute(text("DELETE FROM tenants WHERE id = :id"), {"id": str(tid)})
+        migrator_engine.dispose()
+
+
+def test_jwt_requires_iss_aud_exp_iat_jti_claims() -> None:
+    """JWT decoder must reject tokens missing iss/aud/exp/iat/jti or mismatched issuer/audience."""
+    settings = get_settings()
+    app = create_app(settings=settings.model_copy(update={"app_env": "test"}))
+    now = datetime.now(timezone.utc)
+    base_claims = {
+        "sub": str(uuid.uuid4()),
+        "tenant_id": str(uuid.uuid4()),
+        "role": "student",
+        "iss": "prepai-api",
+        "aud": "prepai-clients",
+        "jti": str(uuid.uuid4()),
+        "iat": int(now.timestamp()),
+        "exp": int((now + timedelta(minutes=15)).timestamp()),
+    }
+    bad_variants = []
+    for drop_key in ("iss", "aud", "jti", "iat", "exp"):
+        c = dict(base_claims)
+        c.pop(drop_key)
+        bad_variants.append(jwt.encode(c, settings.jwt_secret_key, algorithm="HS256"))
+    bad_variants.append(jwt.encode({**base_claims, "iss": "wrong-issuer"}, settings.jwt_secret_key, algorithm="HS256"))
+    bad_variants.append(jwt.encode({**base_claims, "aud": "wrong-audience"}, settings.jwt_secret_key, algorithm="HS256"))
+
+    with TestClient(app) as client:
+        for tok in bad_variants:
+            assert client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {tok}"}).status_code == 401
+
+
+def test_refresh_grace_window_single_use_and_second_use_inside_window_revokes_family() -> None:
+    """Old rotated token works ONCE in 10s grace window; 2nd use inside window issues no child and revokes family."""
+    settings = get_settings()
+    migrator_engine = create_engine(settings.migration_database_url, future=True)
+    tid = uuid.uuid4()
+    slug = f"gr2-{tid.hex[:8]}"
+
+    try:
+        _seed_verified_user(
+            migrator_engine,
+            tenant_id=tid,
+            slug=slug,
+            email="grace2@uni.edu",
+            password="StrongStudentPassword123!",
+        )
+        app = create_app(settings=settings.model_copy(update={"app_env": "test"}))
+        with TestClient(app, base_url="https://testserver") as client:
+            login_resp = client.post(
+                "/api/v1/auth/login",
+                json={"tenant_slug": slug, "email": "grace2@uni.edu", "password": "StrongStudentPassword123!"},
+            )
+            token_s1 = login_resp.cookies["prepai_refresh"]
+            csrf_1 = login_resp.cookies["prepai_csrf"]
+
+            # Rotate S1 -> S2
+            r1 = client.post(
+                "/api/v1/auth/refresh",
+                headers={
+                    "Origin": "http://localhost:3000",
+                    "Cookie": f"prepai_refresh={token_s1}; prepai_csrf={csrf_1}",
+                    "X-CSRF-Token": csrf_1,
+                },
+            )
+            assert r1.status_code == 200
+            token_s2 = r1.cookies["prepai_refresh"]
+            csrf_2 = r1.cookies["prepai_csrf"]
+
+            # 1st replay of S1 inside 10s grace window -> allowed once
+            r_grace = client.post(
+                "/api/v1/auth/refresh",
+                headers={
+                    "Origin": "http://localhost:3000",
+                    "Cookie": f"prepai_refresh={token_s1}; prepai_csrf={csrf_2}",
+                    "X-CSRF-Token": csrf_2,
+                },
+            )
+            assert r_grace.status_code == 200
+            token_s_grace = r_grace.cookies["prepai_refresh"]
+            csrf_3 = r_grace.cookies["prepai_csrf"]
+
+            with migrator_engine.connect() as conn:
+                set_tenant_context(conn, tid)
+                count_before = conn.execute(text("SELECT count(*) FROM refresh_sessions")).scalar_one()
+
+            # 2nd replay of S1 STILL inside 10s grace window -> DENIED, no new session, family revoked!
+            r_second_replay = client.post(
+                "/api/v1/auth/refresh",
+                headers={
+                    "Origin": "http://localhost:3000",
+                    "Cookie": f"prepai_refresh={token_s1}; prepai_csrf={csrf_3}",
+                    "X-CSRF-Token": csrf_3,
+                },
+            )
+            assert r_second_replay.status_code == 401
+
+            with migrator_engine.connect() as conn:
+                set_tenant_context(conn, tid)
+                count_after = conn.execute(text("SELECT count(*) FROM refresh_sessions")).scalar_one()
+                assert count_after == count_before
+
+            # S2 and S_grace must both be revoked
+            assert (
+                client.post(
+                    "/api/v1/auth/refresh",
+                    headers={
+                        "Origin": "http://localhost:3000",
+                        "Cookie": f"prepai_refresh={token_s2}; prepai_csrf={csrf_3}",
+                        "X-CSRF-Token": csrf_3,
+                    },
+                ).status_code
+                == 401
+            )
+            assert (
+                client.post(
+                    "/api/v1/auth/refresh",
+                    headers={
+                        "Origin": "http://localhost:3000",
+                        "Cookie": f"prepai_refresh={token_s_grace}; prepai_csrf={csrf_3}",
+                        "X-CSRF-Token": csrf_3,
+                    },
+                ).status_code
+                == 401
+            )
+    finally:
+        with migrator_engine.begin() as conn:
+            set_tenant_context(conn, tid)
+            conn.execute(text("DELETE FROM audit_logs WHERE tenant_id = :tid"), {"tid": str(tid)})
+            conn.execute(text("DELETE FROM refresh_sessions WHERE tenant_id = :tid"), {"tid": str(tid)})
+            conn.execute(text("DELETE FROM memberships WHERE tenant_id = :tid"), {"tid": str(tid)})
+            conn.execute(text("DELETE FROM users WHERE tenant_id = :tid"), {"tid": str(tid)})
+            conn.execute(text("DELETE FROM tenants WHERE id = :id"), {"id": str(tid)})
+        migrator_engine.dispose()
+
+
+def test_super_admin_blocked_in_production_without_mfa_and_admin_tenants_uses_platform_role() -> None:
+    """Production super_admin login blocks without MFA; /admin/tenants runs as audited prepai_platform."""
+    settings = get_settings()
+    migrator_engine = create_engine(settings.migration_database_url, future=True)
+    email = f"sa-prod-{uuid.uuid4().hex[:8]}@prepai.local"
+    platform_tid = None
+    sa_uid = None
+
+    try:
+        platform_tid, sa_uid = bootstrap_super_admin(
+            migration_database_url=settings.migration_database_url,
+            email=email,
+            full_name="Prod Super",
+            password="VeryStrongSuperAdminPassword123!",
+        )
+
+        # 1. Production blocks super_admin login by default with identical generic error
+        prod_app = create_app(
+            settings=settings.model_copy(
+                update={
+                    "app_env": "production",
+                    "allow_super_admin_login_without_mfa_in_prod": False,
+                }
+            )
+        )
+        with TestClient(prod_app, base_url="https://testserver") as pclient:
+            r_blocked = pclient.post(
+                "/api/v1/auth/login",
+                json={
+                    "tenant_slug": "prepai-platform",
+                    "email": email,
+                    "password": "VeryStrongSuperAdminPassword123!",
+                },
+            )
+            r_unk = pclient.post(
+                "/api/v1/auth/login",
+                json={
+                    "tenant_slug": "nonexistent-tenant-xyz",
+                    "email": email,
+                    "password": "VeryStrongSuperAdminPassword123!",
+                },
+            )
+            assert r_blocked.status_code == 401
+            assert r_unk.status_code == 401
+            assert (r_blocked.json()["error"]["code"], r_blocked.json()["error"]["message"]) == (
+                r_unk.json()["error"]["code"],
+                r_unk.json()["error"]["message"],
+            )
+
+        # 2. When permitted in test/dev, /admin/tenants queries via prepai_platform and writes audit log
+        test_app = create_app(settings=settings.model_copy(update={"app_env": "test"}))
+        with TestClient(test_app, base_url="https://testserver") as tclient:
+            sa_tok = tclient.post(
+                "/api/v1/auth/login",
+                json={
+                    "tenant_slug": "prepai-platform",
+                    "email": email,
+                    "password": "VeryStrongSuperAdminPassword123!",
+                },
+            ).json()["access_token"]
+            res = tclient.get("/api/v1/admin/tenants", headers={"Authorization": f"Bearer {sa_tok}"})
+            assert res.status_code == 200
+            body = res.json()
+            assert body["db_role"] == "prepai_platform"
+            assert body["simulated"] is True
+            assert any(t["slug"] == "prepai-platform" for t in body["tenants"])
+
+        with migrator_engine.connect() as conn:
+            set_tenant_context(conn, platform_tid)
+            actions = conn.execute(
+                text("SELECT action FROM audit_logs WHERE actor_id = :uid"),
+                {"uid": str(sa_uid)},
+            ).scalars().all()
+            assert "list_tenants" in actions
+    finally:
+        with migrator_engine.begin() as conn:
+            if platform_tid and sa_uid:
+                set_tenant_context(conn, platform_tid)
+                conn.execute(text("DELETE FROM audit_logs WHERE actor_id = :uid"), {"uid": str(sa_uid)})
+                conn.execute(text("DELETE FROM refresh_sessions WHERE user_id = :uid"), {"uid": str(sa_uid)})
+                conn.execute(text("DELETE FROM memberships WHERE user_id = :uid"), {"uid": str(sa_uid)})
+                conn.execute(text("DELETE FROM users WHERE id = :uid"), {"uid": str(sa_uid)})
         migrator_engine.dispose()

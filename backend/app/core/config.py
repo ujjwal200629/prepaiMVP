@@ -1,4 +1,4 @@
-"""Application settings with strict CORS, cookie, JWT, and separate OTP HMAC validation."""
+"""Application settings with strict CORS, cookie, JWT iss/aud, proxy-trust, and MFA flags."""
 
 from __future__ import annotations
 
@@ -27,6 +27,7 @@ class Settings(BaseSettings):
     migration_database_url: str
 
     cors_allowed_origins: list[str] = Field(default_factory=lambda: ["http://localhost:3000"])
+    trust_proxy_headers: bool = False
 
     cookie_samesite: Literal["lax", "strict", "none"] = "lax"
     cookie_secure: bool = False
@@ -36,19 +37,25 @@ class Settings(BaseSettings):
     csrf_header_name: str = "X-CSRF-Token"
 
     jwt_secret_key: str | None = None
+    jwt_issuer: str = "prepai-api"
+    jwt_audience: str = "prepai-clients"
     jwt_access_ttl_minutes: int = 15
     refresh_token_ttl_days: int = 14
     refresh_grace_window_seconds: int = 10
     super_admin_access_ttl_minutes: int = 10
     super_admin_refresh_ttl_hours: int = 8
+    allow_super_admin_login_without_mfa_in_prod: bool = False
 
     otp_active_kid: str = "k1"
     otp_hmac_keys: dict[str, str] = Field(default_factory=dict)
     otp_ttl_minutes: int = 10
     otp_max_attempts: int = 5
+    invite_ttl_hours: int = 72
 
     login_rate_limit_max_attempts: int = 5
     login_rate_limit_window_seconds: int = 300
+    platform_login_rate_limit_max_attempts: int = 3
+    platform_login_rate_limit_window_seconds: int = 900
     audit_failed_login_max_per_window: int = 5
     audit_failed_login_window_seconds: int = 60
 
@@ -70,7 +77,7 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_production_keys(self) -> "Settings":
-        """Enforce strong, separate JWT and OTP HMAC keys outside test defaults / in production."""
+        """Enforce strong, separate JWT and OTP HMAC keys in production."""
         if self.app_env == "production":
             if (
                 not self.jwt_secret_key

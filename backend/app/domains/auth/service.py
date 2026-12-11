@@ -10,6 +10,7 @@ import time
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from typing import Any
 
 from sqlalchemy import Connection, text
 
@@ -18,8 +19,10 @@ from app.core.logging import sanitize_log_payload
 from app.core.security import (
     DUMMY_ARGON2ID_HASH,
     create_access_token,
+    generate_invite_token,
     generate_otp_code,
     generate_refresh_token,
+    hash_invite_token,
     hash_otp_code,
     hash_password,
     hash_refresh_token,
@@ -58,6 +61,40 @@ class InvalidRefreshSessionError(Exception):
 
     def __init__(self) -> None:
         super().__init__("Session is invalid or expired.")
+
+
+class InvalidInviteError(Exception):
+    """Generic invitation error for invalid, email-mismatched, consumed, or expired invites."""
+
+    code = "INVALID_INVITE"
+
+    def __init__(self) -> None:
+        super().__init__("Invalid or expired invitation.")
+
+
+@dataclass(frozen=True)
+class InviteCreatedOutcome:
+    """Result of admin invite creation carrying the raw token once for email dispatch."""
+
+    invite_id: uuid.UUID
+    tenant_id: uuid.UUID
+    tenant_slug: str
+    email: str
+    role: str
+    expires_at: datetime
+    raw_token: str
+
+
+@dataclass(frozen=True)
+class InviteAcceptedOutcome:
+    """Result of accepting an invitation and issuing an email verification OTP."""
+
+    user_id: uuid.UUID
+    tenant_id: uuid.UUID
+    tenant_slug: str
+    email: str
+    role: str
+    otp_code: str
 
 
 @dataclass(frozen=True)
@@ -221,6 +258,51 @@ def verify_tenant_login_credentials(
     )
 
 
+def _issue_email_otp_row(
+    conn: Connection,
+    *,
+    settings: Settings,
+    tenant_id: uuid.UUID,
+    user_id: uuid.UUID,
+    otp_code: str | None = None,
+) -> str:
+    """Invalidate open email verification OTPs for the user and store a newly hashed OTP."""
+    conn.execute(
+        text(
+            "UPDATE email_otps SET consumed_at = now() "
+            "WHERE user_id = :uid AND purpose = 'email_verify' AND consumed_at IS NULL"
+        ),
+        {"uid": str(user_id)},
+    )
+    code = otp_code or generate_otp_code()
+    otp_keys = _active_otp_hmac_key_map(settings)
+    active_kid = settings.otp_active_kid
+    otp_ctx = f"{tenant_id}:{user_id}:email_verify"
+    otp_digest = hash_otp_code(code=code, context=otp_ctx, key_id=active_kid, keys=otp_keys)
+    conn.execute(
+        text(
+            """
+            INSERT INTO email_otps (
+                id, tenant_id, user_id, purpose, key_id, otp_hash, attempts, max_attempts, expires_at
+            )
+            VALUES (
+                :id, :tid, :uid, 'email_verify', :kid, :digest, 0, :max_attempts, :exp
+            )
+            """
+        ),
+        {
+            "id": str(uuid.uuid4()),
+            "tid": str(tenant_id),
+            "uid": str(user_id),
+            "kid": active_kid,
+            "digest": otp_digest,
+            "max_attempts": settings.otp_max_attempts,
+            "exp": datetime.now(timezone.utc) + timedelta(minutes=settings.otp_ttl_minutes),
+        },
+    )
+    return code
+
+
 def register_student(
     conn: Connection,
     *,
@@ -264,17 +346,9 @@ def register_student(
 
     if existing:
         user_id: uuid.UUID = existing["id"]
-        # Refresh unverified account password cleanly and invalidate prior unused OTPs
         conn.execute(
             text("UPDATE users SET full_name = :name, password_hash = :pw WHERE id = :id"),
             {"name": full_name.strip(), "pw": pw_hash, "id": str(user_id)},
-        )
-        conn.execute(
-            text(
-                "UPDATE email_otps SET consumed_at = now() "
-                "WHERE user_id = :uid AND purpose = 'email_verify' AND consumed_at IS NULL"
-            ),
-            {"uid": str(user_id)},
         )
     else:
         user_id = uuid.uuid4()
@@ -303,28 +377,12 @@ def register_student(
             {"id": str(uuid.uuid4()), "tid": str(tenant_id), "uid": str(user_id)},
         )
 
-    otp_ctx = f"{tenant_id}:{user_id}:email_verify"
-    otp_digest = hash_otp_code(code=otp_code, context=otp_ctx, key_id=active_kid, keys=otp_keys)
-    conn.execute(
-        text(
-            """
-            INSERT INTO email_otps (
-                id, tenant_id, user_id, purpose, key_id, otp_hash, attempts, max_attempts, expires_at
-            )
-            VALUES (
-                :id, :tid, :uid, 'email_verify', :kid, :digest, 0, :max_attempts, :exp
-            )
-            """
-        ),
-        {
-            "id": str(uuid.uuid4()),
-            "tid": str(tenant_id),
-            "uid": str(user_id),
-            "kid": active_kid,
-            "digest": otp_digest,
-            "max_attempts": settings.otp_max_attempts,
-            "exp": datetime.now(timezone.utc) + timedelta(minutes=settings.otp_ttl_minutes),
-        },
+    _issue_email_otp_row(
+        conn,
+        settings=settings,
+        tenant_id=tenant_id,
+        user_id=user_id,
+        otp_code=otp_code,
     )
     _insert_audit_log(
         conn,
@@ -520,6 +578,34 @@ def login_user(
 
     user_id: uuid.UUID = row["user_id"]
     role: str = row["role"]
+    if (
+        settings.app_env == "production"
+        and not settings.allow_super_admin_login_without_mfa_in_prod
+        and role == "super_admin"
+    ):
+        security_logger.warning(
+            json.dumps(
+                sanitize_log_payload(
+                    {
+                        "event": "super_admin_login_blocked_mfa_required",
+                        "tenant_id": str(tenant_id),
+                        "user_id": str(user_id),
+                        "client_ip": client_ip,
+                    }
+                )
+            )
+        )
+        _record_throttled_login_failure(
+            conn,
+            audit_throttle=audit_throttle,
+            tenant_id=tenant_id,
+            actor_id=user_id,
+            client_ip=client_ip,
+            email=normalized_email,
+            reason="mfa_required_in_production",
+        )
+        raise InvalidCredentialsError()
+
     jwt_secret = _active_jwt_secret(settings)
     access_ttl_mins, refresh_ttl = _session_ttls_for_role(settings, role)
 
@@ -529,6 +615,8 @@ def login_user(
         role=role,
         secret_key=jwt_secret,
         ttl_minutes=access_ttl_mins,
+        issuer=settings.jwt_issuer,
+        audience=settings.jwt_audience,
     )
 
     raw_refresh = generate_refresh_token(tenant_id)
@@ -726,6 +814,8 @@ def rotate_refresh_session(
                 role=role,
                 secret_key=jwt_secret,
                 ttl_minutes=access_ttl_mins,
+                issuer=settings.jwt_issuer,
+                audience=settings.jwt_audience,
             )
             return LoginOutcome(
                 access_token=access_token,
@@ -798,6 +888,8 @@ def rotate_refresh_session(
         role=role,
         secret_key=jwt_secret,
         ttl_minutes=access_ttl_mins,
+        issuer=settings.jwt_issuer,
+        audience=settings.jwt_audience,
     )
     return LoginOutcome(
         access_token=access_token,
@@ -847,3 +939,237 @@ def logout_refresh_session(
             action="logout",
             reason="user_logout",
         )
+
+
+_INVITABLE_ROLES = frozenset({"student", "university_staff", "university_admin"})
+
+
+def create_invite(
+    conn: Connection,
+    *,
+    settings: Settings,
+    tenant_id: uuid.UUID,
+    invited_by_user_id: uuid.UUID,
+    actor_role: str,
+    email: str,
+    role: str,
+) -> InviteCreatedOutcome:
+    """Create a >=128-bit hashed, single-use, email-bound invitation (never super_admin)."""
+    normalized_email = email.strip().lower()
+    if role not in _INVITABLE_ROLES:
+        raise ValueError(f"Role {role!r} cannot be invited.")
+
+    set_tenant_context(conn, tenant_id)
+    is_uni = conn.execute(
+        text("SELECT public.is_university_tenant(:tid)"),
+        {"tid": str(tenant_id)},
+    ).scalar_one()
+    if not is_uni:
+        raise PermissionError("Invitations are only permitted within university tenants.")
+
+    now = datetime.now(timezone.utc)
+    expires_at = now + timedelta(hours=settings.invite_ttl_hours)
+
+    # Expire prior unused invites for the same email in this tenant
+    conn.execute(
+        text(
+            "UPDATE invites SET expires_at = :now "
+            "WHERE lower(email) = :email AND accepted_at IS NULL AND expires_at > :now"
+        ),
+        {"now": now, "email": normalized_email},
+    )
+
+    raw_token = generate_invite_token()
+    token_hash = hash_invite_token(raw_token, _active_jwt_secret(settings))
+    invite_id = uuid.uuid4()
+    conn.execute(
+        text(
+            """
+            INSERT INTO invites (
+                id, tenant_id, email, role, token_hash, invited_by, expires_at
+            )
+            VALUES (:id, :tid, :email, :role, :thash, :by, :exp)
+            """
+        ),
+        {
+            "id": str(invite_id),
+            "tid": str(tenant_id),
+            "email": normalized_email,
+            "role": role,
+            "thash": token_hash,
+            "by": str(invited_by_user_id),
+            "exp": expires_at,
+        },
+    )
+
+    email_hash_prefix = hashlib.sha256(normalized_email.encode("utf-8")).hexdigest()[:16]
+    _insert_audit_log(
+        conn,
+        tenant_id=tenant_id,
+        actor_id=invited_by_user_id,
+        actor_role=actor_role,
+        action="invite_created",
+        reason="admin_invitation",
+        target_type="invite",
+        target_id=invite_id,
+        metadata={"invited_role": role, "email_sha256_prefix": email_hash_prefix},
+    )
+    return InviteCreatedOutcome(
+        invite_id=invite_id,
+        tenant_id=tenant_id,
+        tenant_slug=str(tenant_id),
+        email=normalized_email,
+        role=role,
+        expires_at=expires_at,
+        raw_token=raw_token,
+    )
+
+
+def list_invites(conn: Connection, *, tenant_id: uuid.UUID) -> list[dict[str, Any]]:
+    """List tenant-scoped invitations (excluding token hashes)."""
+    set_tenant_context(conn, tenant_id)
+    rows = conn.execute(
+        text(
+            """
+            SELECT id, email, role, invited_by, expires_at, accepted_at, created_at
+            FROM invites
+            ORDER BY created_at DESC
+            """
+        )
+    ).mappings().all()
+    return [
+        {
+            "id": str(r["id"]),
+            "email": r["email"],
+            "role": r["role"],
+            "invited_by": str(r["invited_by"]),
+            "expires_at": r["expires_at"].isoformat(),
+            "accepted_at": r["accepted_at"].isoformat() if r["accepted_at"] else None,
+            "created_at": r["created_at"].isoformat(),
+        }
+        for r in rows
+    ]
+
+
+def accept_invite(
+    conn: Connection,
+    *,
+    settings: Settings,
+    tenant_slug: str,
+    email: str,
+    invite_token: str,
+    full_name: str,
+    password: str,
+) -> InviteAcceptedOutcome:
+    """Validate email-bound single-use invite, create unverified user+membership, and issue OTP."""
+    normalized_slug = tenant_slug.strip().lower()
+    normalized_email = email.strip().lower()
+
+    tenant = conn.execute(
+        text("SELECT id, is_platform FROM public.lookup_active_tenant_by_slug(:slug)"),
+        {"slug": normalized_slug},
+    ).mappings().first()
+    if not tenant or tenant["is_platform"]:
+        raise InvalidInviteError()
+
+    tenant_id: uuid.UUID = tenant["id"]
+    set_tenant_context(conn, tenant_id)
+    token_hash = hash_invite_token(invite_token.strip(), _active_jwt_secret(settings))
+
+    invite = conn.execute(
+        text(
+            """
+            SELECT id, email, role, expires_at, accepted_at
+            FROM invites
+            WHERE token_hash = :thash
+            FOR UPDATE
+            """
+        ),
+        {"thash": token_hash},
+    ).mappings().first()
+
+    now = datetime.now(timezone.utc)
+    if (
+        not invite
+        or invite["accepted_at"] is not None
+        or invite["expires_at"] <= now
+        or invite["email"].strip().lower() != normalized_email
+        or invite["role"] not in _INVITABLE_ROLES
+    ):
+        raise InvalidInviteError()
+
+    role: str = invite["role"]
+    pw_hash = hash_password(password)
+    existing = conn.execute(
+        text("SELECT id, is_email_verified FROM users WHERE lower(email) = :email AND deleted_at IS NULL"),
+        {"email": normalized_email},
+    ).mappings().first()
+
+    if existing and existing["is_email_verified"]:
+        raise InvalidInviteError()
+
+    if existing:
+        user_id: uuid.UUID = existing["id"]
+        conn.execute(
+            text("UPDATE users SET full_name = :name, password_hash = :pw WHERE id = :id"),
+            {"name": full_name.strip(), "pw": pw_hash, "id": str(user_id)},
+        )
+        conn.execute(
+            text("UPDATE memberships SET role = :role, is_active = true WHERE user_id = :uid AND deleted_at IS NULL"),
+            {"role": role, "uid": str(user_id)},
+        )
+    else:
+        user_id = uuid.uuid4()
+        conn.execute(
+            text(
+                """
+                INSERT INTO users (id, tenant_id, email, full_name, password_hash, is_email_verified)
+                VALUES (:id, :tid, :email, :name, :pw, false)
+                """
+            ),
+            {
+                "id": str(user_id),
+                "tid": str(tenant_id),
+                "email": normalized_email,
+                "name": full_name.strip(),
+                "pw": pw_hash,
+            },
+        )
+        conn.execute(
+            text(
+                """
+                INSERT INTO memberships (id, tenant_id, user_id, role, is_active)
+                VALUES (:id, :tid, :uid, :role, true)
+                """
+            ),
+            {"id": str(uuid.uuid4()), "tid": str(tenant_id), "uid": str(user_id), "role": role},
+        )
+
+    conn.execute(
+        text("UPDATE invites SET accepted_at = :now WHERE id = :iid"),
+        {"now": now, "iid": str(invite["id"])},
+    )
+    otp_code = _issue_email_otp_row(
+        conn,
+        settings=settings,
+        tenant_id=tenant_id,
+        user_id=user_id,
+    )
+    _insert_audit_log(
+        conn,
+        tenant_id=tenant_id,
+        actor_id=user_id,
+        actor_role=role,
+        action="invite_accepted",
+        reason="invite_redeemed_pending_otp",
+        target_type="invite",
+        target_id=invite["id"],
+    )
+    return InviteAcceptedOutcome(
+        user_id=user_id,
+        tenant_id=tenant_id,
+        tenant_slug=normalized_slug,
+        email=normalized_email,
+        role=role,
+        otp_code=otp_code,
+    )

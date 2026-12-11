@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hmac
 import uuid
 from dataclasses import dataclass
 
@@ -10,7 +11,8 @@ from jwt import InvalidTokenError
 from sqlalchemy import text
 
 from app.core.config import Settings
-from app.core.security import decode_access_token
+from app.core.rate_limit import RateLimiter
+from app.core.security import decode_access_token, verify_signed_csrf_token
 from app.db.session import get_runtime_engine, set_tenant_context
 from app.domains.auth.service import _active_jwt_secret
 
@@ -57,7 +59,12 @@ def get_current_principal(
 
     token = authorization[len("Bearer ") :].strip()
     try:
-        claims = decode_access_token(token, _active_jwt_secret(settings))
+        claims = decode_access_token(
+            token,
+            _active_jwt_secret(settings),
+            issuer=settings.jwt_issuer,
+            audience=settings.jwt_audience,
+        )
         user_id = uuid.UUID(str(claims["sub"]))
         tenant_id = uuid.UUID(str(claims["tenant_id"]))
         claim_role = str(claims["role"])
@@ -120,3 +127,64 @@ def require_roles(*allowed_roles: str):
         return principal
 
     return _dependency
+
+
+def enforce_cookie_csrf(
+    request: Request,
+    settings: Settings = Depends(get_app_settings),
+) -> None:
+    """Enforce strict Origin presence/allowlist and signed double-submit CSRF on cookie routes."""
+    origin = request.headers.get("origin")
+    allowed_origins = {o.rstrip("/") for o in settings.cors_allowed_origins}
+    if not origin or origin.rstrip("/") not in allowed_origins:
+        raise _auth_error(
+            status.HTTP_403_FORBIDDEN,
+            "CSRF_ORIGIN_INVALID",
+            "Missing or disallowed request origin.",
+            request,
+        )
+
+    csrf_cookie = request.cookies.get(settings.csrf_cookie_name, "")
+    csrf_header = request.headers.get(settings.csrf_header_name, "")
+    secret = _active_jwt_secret(settings)
+    if (
+        not csrf_cookie
+        or not csrf_header
+        or not hmac.compare_digest(csrf_cookie, csrf_header)
+        or not verify_signed_csrf_token(csrf_cookie, secret)
+    ):
+        raise _auth_error(
+            status.HTTP_403_FORBIDDEN,
+            "CSRF_TOKEN_INVALID",
+            "Invalid or missing CSRF token.",
+            request,
+        )
+
+
+def enforce_rate_limit(
+    request: Request,
+    *,
+    scope: str,
+    identifier: str,
+    limit: int,
+    window_seconds: int,
+) -> None:
+    """Evaluate RateLimiter bucket and raise HTTP 429 with Retry-After when exceeded."""
+    limiter: RateLimiter = request.app.state.rate_limiter
+    decision = limiter.check_and_consume(
+        f"{scope}:{identifier}",
+        limit=limit,
+        window_seconds=window_seconds,
+    )
+    if not decision.allowed:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail={
+                "error": {
+                    "code": "RATE_LIMIT_EXCEEDED",
+                    "message": "Too many requests. Please try again later.",
+                    "request_id": getattr(request.state, "request_id", ""),
+                }
+            },
+            headers={"Retry-After": str(decision.retry_after_seconds)},
+        )

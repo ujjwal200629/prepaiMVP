@@ -96,8 +96,12 @@ def test_register_allowlisted_domain_and_otp_logging_rules(
         migrator_engine.dispose()
 
 
-def test_register_no_enumeration_equalized_timing_and_password_policy() -> None:
-    """New user, existing user, disallowed domain, unknown tenant, and platform tenant return identical 202 with Argon2id work."""
+def test_register_no_enumeration_equalized_timing_and_password_policy(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """New user, existing user, disallowed domain, unknown tenant, and platform tenant return identical 202 with equal Argon2id+HMAC work (best-effort)."""
+    import app.domains.auth.service as auth_service_mod
+
     settings = get_settings()
     migrator_engine = create_engine(settings.migration_database_url, future=True)
     tid = uuid.uuid4()
@@ -128,6 +132,22 @@ def test_register_no_enumeration_equalized_timing_and_password_policy() -> None:
             )
             assert short_resp.status_code == 422
 
+            hash_calls: list[str] = []
+            otp_hmac_calls: list[str] = []
+            orig_hash_pw = auth_service_mod.hash_password
+            orig_hash_otp = auth_service_mod.hash_otp_code
+
+            def spy_hash_pw(pw: str) -> str:
+                hash_calls.append("hash")
+                return orig_hash_pw(pw)
+
+            def spy_hash_otp(**kwargs) -> str:
+                otp_hmac_calls.append("hmac")
+                return orig_hash_otp(**kwargs)
+
+            monkeypatch.setattr(auth_service_mod, "hash_password", spy_hash_pw)
+            monkeypatch.setattr(auth_service_mod, "hash_otp_code", spy_hash_otp)
+
             cases = [
                 (slug, allowed_email),                      # new valid user
                 (slug, allowed_email),                      # existing user
@@ -135,10 +155,10 @@ def test_register_no_enumeration_equalized_timing_and_password_policy() -> None:
                 ("missing-tenant-slug", allowed_email),     # unknown tenant
                 ("prepai-platform", "intruder@prepai.in"),  # reserved platform tenant
             ]
-            timings: list[float] = []
             payloads: list[dict[str, str]] = []
-            for t_slug, mail in cases:
-                t0 = time.perf_counter()
+            for idx, (t_slug, mail) in enumerate(cases):
+                before_pw = len(hash_calls)
+                before_hmac = len(otp_hmac_calls)
                 r = client.post(
                     "/api/v1/auth/register",
                     json={
@@ -148,13 +168,12 @@ def test_register_no_enumeration_equalized_timing_and_password_policy() -> None:
                         "password": "StrongStudentPassword123!",
                     },
                 )
-                timings.append(time.perf_counter() - t0)
                 assert r.status_code == 202
                 payloads.append(r.json())
+                assert len(hash_calls) - before_pw == 1, f"Case {idx} skipped Argon2id work"
+                assert len(otp_hmac_calls) - before_hmac >= 1, f"Case {idx} skipped OTP HMAC work"
 
             assert all(p == {"message": "If eligible, a verification code has been sent."} for p in payloads)
-            # Every path executes Argon2id work (>= 15ms each) rather than instant fast-fail
-            assert all(dt >= 0.015 for dt in timings), f"Fast-fail timing leak detected: {timings}"
 
         # Disallowed email must not be inserted
         with migrator_engine.connect() as conn:

@@ -82,8 +82,9 @@ frontend/
 ## 3. Event-Driven Outbox & Background Execution
 
 1. Domain mutations (e.g., `submit_assessment`, `complete_resource`, `submit_milestone`) write domain state **and** an `events` row in the **same PostgreSQL transaction**.
-2. The worker polls unprocessed `events` -> routes to the **Deterministic Orchestrator** -> updates `plan_items` / `student_skill_evidence` / `notifications` -> logs `agent_runs` and `audit_logs`.
-3. Scheduled tasks (APScheduler): nightly evidence recency decay check, daily plan refresh, opportunity auto-expiry (`expires_at < now()`), deadline reminders, and retention cleanup (audio/OTP purge).
+2. *(Phase 1 Caveat)* Email OTP/invite dispatch in Phase 1 uses FastAPI `BackgroundTasks` (in-process, **not durable** across restarts) and will move to the transactional `events` outbox/worker in Phase 2.
+3. The worker polls unprocessed `events` -> routes to the **Deterministic Orchestrator** -> updates `plan_items` / `student_skill_evidence` / `notifications` -> logs `agent_runs` and `audit_logs`.
+4. Scheduled tasks (APScheduler): nightly evidence recency decay check, daily plan refresh, opportunity auto-expiry (`expires_at < now()`), deadline reminders, and retention cleanup (audio/OTP purge).
 
 ---
 

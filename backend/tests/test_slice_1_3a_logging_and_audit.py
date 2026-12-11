@@ -81,6 +81,7 @@ def test_unknown_tenant_uses_security_log_and_known_tenant_failed_login_audit_ra
             settings=settings.model_copy(
                 update={
                     "app_env": "test",
+                    "login_rate_limit_max_attempts": 20,
                     "audit_failed_login_max_per_window": 3,
                     "audit_failed_login_window_seconds": 60,
                 }
