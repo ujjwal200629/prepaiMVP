@@ -11,11 +11,11 @@
 1. **Separate Migration, Runtime, and Read-Only Platform Roles (All `NOSUPERUSER NOBYPASSRLS`):**
    - **`prepai_migrator` (Migration / Schema Owner Role):** `NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS`. Owns schema objects, runs Alembic migrations (`MIGRATION_DATABASE_URL`), and runs the initial `super_admin` bootstrap script (`scripts/bootstrap_super_admin.py`).
    - **`prepai_app` (Tenant Runtime Role):** `NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS`, **not** table owner. Used for all standard student/university API requests.
-     - `tenants`: read-only column grant `SELECT (id, slug, name, status)` only.
-     - `memberships`: `WITH CHECK (... AND role <> 'super_admin')` blocks `prepai_app` from creating or promoting a `super_admin`.
+     - `tenants`: zero direct `SELECT` (no tenant enumeration); exact-slug active login lookup runs via narrow `SECURITY DEFINER` function `public.lookup_active_tenant_by_slug(p_slug)` returning `(id, is_platform)`.
+     - `users` & `memberships`: RLS `WITH CHECK` enforces `public.is_university_tenant(tenant_id)` and `role <> 'super_admin'`, blocking normal users from the reserved platform tenant (`slug = 'prepai-platform'`, `is_platform = true`) and blocking `super_admin` escalation. Trigger `enforce_platform_tenant_membership_rules` also enforces `is_platform=true <-> role='super_admin'` across all roles.
      - `audit_logs` & `consent_records`: append-only (`SELECT, INSERT` only — no `UPDATE` or `DELETE`).
    - **`prepai_platform` (Read-Only Cross-Tenant Platform Role):** `NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS`, **not** table owner, separate connection pool (`PLATFORM_DATABASE_URL`).
-     - Granted `SELECT` only on domain tables (`tenants`, `users`, `memberships`, `consent_records`, `rls_foundation_checks`) and `SELECT, INSERT` only on `audit_logs`.
+     - Granted `SELECT` only on `tenants`, `memberships`, `consent_records`, column-level `SELECT` on `users` (**excluding `password_hash`**), and `SELECT, INSERT` only on `audit_logs`.
      - Used exclusively inside `enter_platform_admin_context`, which validates active `super_admin` membership in Python, sets transaction-local `app.current_tenant_id = target_tenant_id`, and atomically writes an `audit_logs` entry carrying that **target `tenant_id`**.
 2. **Tenant Scoping:** Every tenant-owned table includes `tenant_id UUID NOT NULL REFERENCES tenants(id)` with a composite leading index `(tenant_id, ...)` for query speed and isolation.
 3. **Fail-Closed Row-Level Security (RLS):**

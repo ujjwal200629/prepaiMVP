@@ -5,6 +5,7 @@ Must NEVER execute via prepai_app or any HTTP API route.
 
 from __future__ import annotations
 
+import getpass
 import os
 import sys
 import uuid
@@ -55,10 +56,17 @@ def bootstrap_super_admin(
             ).first()
             if tenant:
                 platform_tid = tenant[0]
+                conn.execute(
+                    text("UPDATE tenants SET is_platform = true WHERE id = :id"),
+                    {"id": str(platform_tid)},
+                )
             else:
                 platform_tid = uuid.uuid4()
                 conn.execute(
-                    text("INSERT INTO tenants (id, slug, name) VALUES (:id, :slug, :name)"),
+                    text(
+                        "INSERT INTO tenants (id, slug, name, is_platform) "
+                        "VALUES (:id, :slug, :name, true)"
+                    ),
                     {
                         "id": str(platform_tid),
                         "slug": PLATFORM_TENANT_SLUG,
@@ -119,14 +127,18 @@ def bootstrap_super_admin(
 
 
 def main() -> None:
-    """CLI entry point requiring env-supplied credentials."""
-    email = os.environ.get("PREPAI_BOOTSTRAP_ADMIN_EMAIL", "")
-    full_name = os.environ.get("PREPAI_BOOTSTRAP_ADMIN_NAME", "PrepAI Operator")
-    password = os.environ.get("PREPAI_BOOTSTRAP_ADMIN_PASSWORD", "")
-    if not email or not password:
-        raise SystemExit(
-            "Set PREPAI_BOOTSTRAP_ADMIN_EMAIL and PREPAI_BOOTSTRAP_ADMIN_PASSWORD in environment."
-        )
+    """CLI entry point prompting interactively for the super_admin password via getpass."""
+    email = os.environ.get("PREPAI_BOOTSTRAP_ADMIN_EMAIL", "").strip()
+    if not email:
+        email = input("Super admin email: ").strip()
+    full_name = os.environ.get("PREPAI_BOOTSTRAP_ADMIN_NAME", "PrepAI Operator").strip()
+
+    password = getpass.getpass("Super admin password (min 12 chars): ")
+    confirm = getpass.getpass("Confirm super admin password: ")
+    if password != confirm:
+        raise SystemExit("Passwords do not match.")
+    if len(password) < 12:
+        raise SystemExit("Super admin password must be at least 12 characters.")
 
     settings = get_settings()
     platform_tid, user_id = bootstrap_super_admin(

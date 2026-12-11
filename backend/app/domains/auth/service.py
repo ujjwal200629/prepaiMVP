@@ -45,11 +45,11 @@ def verify_tenant_login_credentials(
     normalized_email = email.strip().lower()
 
     tenant = conn.execute(
-        text("SELECT id, status FROM tenants WHERE slug = :slug"),
+        text("SELECT id, is_platform FROM public.lookup_active_tenant_by_slug(:slug)"),
         {"slug": normalized_slug},
     ).mappings().first()
 
-    if not tenant or tenant["status"] != "active":
+    if not tenant:
         verify_password(password, DUMMY_ARGON2ID_HASH)
         raise InvalidCredentialsError()
 

@@ -263,30 +263,31 @@ def test_all_tenant_id_tables_have_enable_and_force_rls() -> None:
         migrator_engine.dispose()
 
 
-def test_app_role_tenants_table_is_least_privilege_readonly() -> None:
-    """prepai_app may read only minimal tenant identity columns and cannot write or read created_at."""
+def test_app_role_cannot_enumerate_tenants_and_uses_exact_slug_lookup() -> None:
+    """prepai_app has zero direct SELECT on tenants and must resolve tenants via exact-slug lookup."""
     settings = get_settings()
     migrator_engine = create_engine(settings.migration_database_url, future=True)
     app_engine = create_engine(settings.database_url, future=True)
     tid = uuid.uuid4()
+    inactive_tid = uuid.uuid4()
+    active_slug = f"min-{tid.hex[:8]}"
+    inactive_slug = f"ina-{inactive_tid.hex[:8]}"
 
     try:
         with migrator_engine.begin() as conn:
             conn.execute(
-                text("INSERT INTO tenants (id, slug, name) VALUES (:id, :slug, :name)"),
-                {"id": str(tid), "slug": f"min-{tid.hex[:8]}", "name": "Minimal Uni"},
+                text("INSERT INTO tenants (id, slug, name, status) VALUES (:id, :slug, :name, 'active')"),
+                {"id": str(tid), "slug": active_slug, "name": "Minimal Uni"},
+            )
+            conn.execute(
+                text("INSERT INTO tenants (id, slug, name, status) VALUES (:id, :slug, :name, 'suspended')"),
+                {"id": str(inactive_tid), "slug": inactive_slug, "name": "Suspended Uni"},
             )
 
         with app_engine.connect() as conn:
-            row = conn.execute(
-                text("SELECT id, slug, name, status FROM tenants WHERE id = :id"),
-                {"id": str(tid)},
-            ).mappings().one()
-            assert row["slug"] == f"min-{tid.hex[:8]}"
-            assert row["status"] == "active"
-
             for forbidden_sql in (
-                "SELECT created_at FROM tenants",
+                "SELECT id, slug, name, status FROM tenants",
+                "SELECT id FROM tenants",
                 "SELECT * FROM tenants",
                 f"INSERT INTO tenants (id, slug, name) VALUES ('{uuid.uuid4()}', 'x', 'X')",
                 f"UPDATE tenants SET name = 'Hacked' WHERE id = '{tid}'",
@@ -297,8 +298,35 @@ def test_app_role_tenants_table_is_least_privilege_readonly() -> None:
                     conn.commit()
                 assert isinstance(exc_info.value.orig, psycopg.errors.InsufficientPrivilege)
                 conn.rollback()
+
+            # Narrow exact-slug lookup succeeds only for active exact match
+            found = conn.execute(
+                text("SELECT id, is_platform FROM public.lookup_active_tenant_by_slug(:slug)"),
+                {"slug": f"  {active_slug.upper()}  "},
+            ).mappings().first()
+            assert found is not None
+            assert found["id"] == tid
+            assert found["is_platform"] is False
+
+            assert (
+                conn.execute(
+                    text("SELECT id FROM public.lookup_active_tenant_by_slug(:slug)"),
+                    {"slug": inactive_slug},
+                ).first()
+                is None
+            )
+            assert (
+                conn.execute(
+                    text("SELECT id FROM public.lookup_active_tenant_by_slug(:slug)"),
+                    {"slug": "does-not-exist"},
+                ).first()
+                is None
+            )
     finally:
         with migrator_engine.begin() as conn:
-            conn.execute(text("DELETE FROM tenants WHERE id = :id"), {"id": str(tid)})
+            conn.execute(
+                text("DELETE FROM tenants WHERE id IN (:a, :b)"),
+                {"a": str(tid), "b": str(inactive_tid)},
+            )
         migrator_engine.dispose()
         app_engine.dispose()

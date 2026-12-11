@@ -7,12 +7,13 @@ import uuid
 import psycopg
 import pytest
 from sqlalchemy import create_engine, text
-from sqlalchemy.exc import ProgrammingError
+from sqlalchemy.exc import DatabaseError, ProgrammingError
 
 from app.core.config import get_settings
 from app.core.security import hash_password
 from app.db.platform import enter_platform_admin_context
 from app.db.session import set_tenant_context
+import scripts.bootstrap_super_admin as bootstrap_mod
 from scripts.bootstrap_super_admin import bootstrap_super_admin
 
 
@@ -470,3 +471,219 @@ def test_bootstrap_super_admin_rejects_app_role() -> None:
             full_name="Forged",
             password="VeryStrongSuperAdminPassword123!",
         )
+
+
+def test_platform_role_cannot_read_users_password_hash() -> None:
+    """prepai_platform must have column-level SELECT excluding users.password_hash."""
+    settings = get_settings()
+    migrator_engine = create_engine(settings.migration_database_url, future=True)
+    target_tid = uuid.uuid4()
+    target_uid = uuid.uuid4()
+    platform_tid = None
+    super_admin_uid = None
+
+    try:
+        platform_tid, super_admin_uid = bootstrap_super_admin(
+            migration_database_url=settings.migration_database_url,
+            email=f"col-{uuid.uuid4().hex[:8]}@prepai.local",
+            full_name="Platform Column Check",
+            password="VeryStrongSuperAdminPassword123!",
+        )
+        with migrator_engine.begin() as conn:
+            conn.execute(
+                text("INSERT INTO tenants (id, slug, name) VALUES (:id, :slug, :name)"),
+                {"id": str(target_tid), "slug": f"col-{target_tid.hex[:8]}", "name": "Col Uni"},
+            )
+            set_tenant_context(conn, target_tid)
+            conn.execute(
+                text(
+                    "INSERT INTO users (id, tenant_id, email, full_name, password_hash) "
+                    "VALUES (:id, :tid, 'safe@col.edu', 'Safe User', :pw)"
+                ),
+                {"id": str(target_uid), "tid": str(target_tid), "pw": hash_password("StrongPass123!")},
+            )
+
+        with enter_platform_admin_context(
+            actor_user_id=super_admin_uid,
+            platform_tenant_id=platform_tid,
+            target_tenant_id=target_tid,
+            action="inspect_safe_columns",
+            reason="Column grant verification",
+        ) as pconn:
+            row = pconn.execute(
+                text("SELECT id, email, full_name, is_email_verified FROM users")
+            ).mappings().one()
+            assert row["email"] == "safe@col.edu"
+
+            for forbidden_sql in ("SELECT password_hash FROM users", "SELECT * FROM users"):
+                with pytest.raises(ProgrammingError) as exc_info:
+                    pconn.execute(text("SAVEPOINT sp_col"))
+                    try:
+                        pconn.execute(text(forbidden_sql))
+                    except Exception:
+                        pconn.execute(text("ROLLBACK TO SAVEPOINT sp_col"))
+                        raise
+                assert isinstance(exc_info.value.orig, psycopg.errors.InsufficientPrivilege)
+    finally:
+        with migrator_engine.begin() as conn:
+            set_tenant_context(conn, target_tid)
+            conn.execute(text("DELETE FROM audit_logs WHERE tenant_id = :tid"), {"tid": str(target_tid)})
+            conn.execute(text("DELETE FROM users WHERE tenant_id = :tid"), {"tid": str(target_tid)})
+            conn.execute(text("DELETE FROM tenants WHERE id = :id"), {"id": str(target_tid)})
+            if platform_tid and super_admin_uid:
+                set_tenant_context(conn, platform_tid)
+                conn.execute(text("DELETE FROM memberships WHERE user_id = :uid"), {"uid": str(super_admin_uid)})
+                conn.execute(text("DELETE FROM users WHERE id = :uid"), {"uid": str(super_admin_uid)})
+        migrator_engine.dispose()
+
+
+def test_app_role_update_promoting_membership_to_super_admin_blocked() -> None:
+    """UPDATE promoting an existing membership to super_admin via prepai_app must fail RLS."""
+    settings = get_settings()
+    migrator_engine = create_engine(settings.migration_database_url, future=True)
+    app_engine = create_engine(settings.database_url, future=True)
+
+    tid = uuid.uuid4()
+    uid = uuid.uuid4()
+    mid = uuid.uuid4()
+
+    try:
+        with migrator_engine.begin() as conn:
+            conn.execute(
+                text("INSERT INTO tenants (id, slug, name) VALUES (:id, :slug, :name)"),
+                {"id": str(tid), "slug": f"upd-{tid.hex[:8]}", "name": "Update Uni"},
+            )
+            set_tenant_context(conn, tid)
+            conn.execute(
+                text(
+                    "INSERT INTO users (id, tenant_id, email, full_name, password_hash) "
+                    "VALUES (:id, :tid, 'student@upd.edu', 'Student', :pw)"
+                ),
+                {"id": str(uid), "tid": str(tid), "pw": hash_password("StrongPass123!")},
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO memberships (id, tenant_id, user_id, role) "
+                    "VALUES (:id, :tid, :uid, 'student')"
+                ),
+                {"id": str(mid), "tid": str(tid), "uid": str(uid)},
+            )
+
+        with pytest.raises(ProgrammingError) as exc_info:
+            with app_engine.begin() as conn:
+                set_tenant_context(conn, tid)
+                conn.execute(
+                    text("UPDATE memberships SET role = 'super_admin' WHERE id = :id"),
+                    {"id": str(mid)},
+                )
+        assert isinstance(exc_info.value.orig, psycopg.errors.InsufficientPrivilege)
+    finally:
+        with migrator_engine.begin() as conn:
+            set_tenant_context(conn, tid)
+            conn.execute(text("DELETE FROM memberships WHERE tenant_id = :tid"), {"tid": str(tid)})
+            conn.execute(text("DELETE FROM users WHERE tenant_id = :tid"), {"tid": str(tid)})
+            conn.execute(text("DELETE FROM tenants WHERE id = :id"), {"id": str(tid)})
+        migrator_engine.dispose()
+        app_engine.dispose()
+
+
+def test_normal_users_cannot_be_added_to_reserved_platform_tenant() -> None:
+    """Reserved platform tenant permits only super_admin via migrator; app role and non-super roles blocked."""
+    settings = get_settings()
+    migrator_engine = create_engine(settings.migration_database_url, future=True)
+    app_engine = create_engine(settings.database_url, future=True)
+
+    platform_tid = None
+    super_admin_uid = None
+    normal_uid = uuid.uuid4()
+
+    try:
+        platform_tid, super_admin_uid = bootstrap_super_admin(
+            migration_database_url=settings.migration_database_url,
+            email=f"res-{uuid.uuid4().hex[:8]}@prepai.local",
+            full_name="Reserved Super",
+            password="VeryStrongSuperAdminPassword123!",
+        )
+
+        # 1. prepai_app cannot insert a user or normal membership into reserved platform tenant
+        with pytest.raises(ProgrammingError) as exc_info:
+            with app_engine.begin() as conn:
+                set_tenant_context(conn, platform_tid)
+                conn.execute(
+                    text(
+                        "INSERT INTO users (id, tenant_id, email, full_name, password_hash) "
+                        "VALUES (:id, :tid, 'intruder@prepai.local', 'Intruder', :pw)"
+                    ),
+                    {"id": str(normal_uid), "tid": str(platform_tid), "pw": hash_password("StrongPass123!")},
+                )
+        assert isinstance(exc_info.value.orig, psycopg.errors.InsufficientPrivilege)
+
+        # 2. Even under migrator, DB trigger rejects non-super_admin role on platform tenant
+        with pytest.raises(DatabaseError):
+            with migrator_engine.begin() as conn:
+                set_tenant_context(conn, platform_tid)
+                conn.execute(
+                    text(
+                        "INSERT INTO users (id, tenant_id, email, full_name, password_hash) "
+                        "VALUES (:id, :tid, 'badrole@prepai.local', 'Bad Role', :pw)"
+                    ),
+                    {"id": str(normal_uid), "tid": str(platform_tid), "pw": hash_password("StrongPass123!")},
+                )
+                conn.execute(
+                    text(
+                        "INSERT INTO memberships (id, tenant_id, user_id, role) "
+                        "VALUES (:id, :tid, :uid, 'student')"
+                    ),
+                    {"id": str(uuid.uuid4()), "tid": str(platform_tid), "uid": str(normal_uid)},
+                )
+    finally:
+        with migrator_engine.begin() as conn:
+            if platform_tid and super_admin_uid:
+                set_tenant_context(conn, platform_tid)
+                conn.execute(text("DELETE FROM memberships WHERE user_id = :uid"), {"uid": str(super_admin_uid)})
+                conn.execute(text("DELETE FROM users WHERE id = :uid"), {"uid": str(super_admin_uid)})
+        migrator_engine.dispose()
+        app_engine.dispose()
+
+
+def test_bootstrap_super_admin_cli_prompts_with_getpass(monkeypatch: pytest.MonkeyPatch) -> None:
+    """bootstrap_super_admin CLI must prompt via getpass (not read password from env)."""
+    settings = get_settings()
+    migrator_engine = create_engine(settings.migration_database_url, future=True)
+    email = f"cli-{uuid.uuid4().hex[:8]}@prepai.local"
+
+    monkeypatch.setenv("PREPAI_BOOTSTRAP_ADMIN_EMAIL", email)
+    monkeypatch.setenv("PREPAI_BOOTSTRAP_ADMIN_NAME", "CLI Super")
+    # Even if someone sets an env password, CLI must ignore it and use getpass
+    monkeypatch.setenv("PREPAI_BOOTSTRAP_ADMIN_PASSWORD", "IgnoredEnvPassword123!")
+
+    # Mismatched confirmation must exit without creating user
+    mismatch_answers = iter(["PromptedSecret123!", "DifferentSecret123!"])
+    monkeypatch.setattr(bootstrap_mod.getpass, "getpass", lambda _prompt="": next(mismatch_answers))
+    with pytest.raises(SystemExit):
+        bootstrap_mod.main()
+
+    # Matching getpass prompts succeed
+    good_answers = iter(["PromptedSecret123!", "PromptedSecret123!"])
+    monkeypatch.setattr(bootstrap_mod.getpass, "getpass", lambda _prompt="": next(good_answers))
+    try:
+        bootstrap_mod.main()
+        with migrator_engine.connect() as conn:
+            tid = conn.execute(
+                text("SELECT id FROM tenants WHERE slug = 'prepai-platform'")
+            ).scalar_one()
+            set_tenant_context(conn, tid)
+            uid = conn.execute(
+                text("SELECT id FROM users WHERE lower(email) = :email"),
+                {"email": email},
+            ).scalar_one()
+            assert uid is not None
+    finally:
+        with migrator_engine.begin() as conn:
+            tid = conn.execute(
+                text("SELECT id FROM tenants WHERE slug = 'prepai-platform'")
+            ).scalar_one()
+            set_tenant_context(conn, tid)
+            conn.execute(text("DELETE FROM memberships WHERE user_id IN (SELECT id FROM users WHERE lower(email) = :email)"), {"email": email})
+            conn.execute(text("DELETE FROM users WHERE lower(email) = :email"), {"email": email})
+        migrator_engine.dispose()
