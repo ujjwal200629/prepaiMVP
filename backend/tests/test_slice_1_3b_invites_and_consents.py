@@ -262,7 +262,7 @@ def test_consent_api_append_only_policy_hash_onboarding_gate_and_withdrawal() ->
             assert g1.status_code == 201
             ok_dash = client.get("/api/v1/student/dashboard", headers=hdr)
             assert ok_dash.status_code == 200
-            assert ok_dash.json()["simulated"] is True
+            assert ok_dash.json()["simulated"] is False
 
             # 5. Withdrawing optional tenant_visibility keeps dashboard unlocked
             w_opt = client.post("/api/v1/student/consent", headers=hdr, json={"purpose": "tenant_visibility", "granted": False})

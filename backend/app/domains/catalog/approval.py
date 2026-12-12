@@ -10,6 +10,8 @@ from typing import Any
 
 from sqlalchemy import Engine, text
 
+from app.db.session import set_tenant_context
+
 
 class ApprovalPermissionError(PermissionError):
     """Raised when content approval is attempted with a non-migrator DB role."""
@@ -117,7 +119,44 @@ def approve_catalog_items(
     return approved_records
 
 
-def export_content_review_pack(*, seed_dir: Path, output_path: Path) -> Path:
+def load_question_problem_reports_by_slug(migrator_engine: Engine) -> dict[str, list[dict[str, str]]]:
+    """Load reported question issues grouped by question slug via prepai_migrator under per-tenant RLS context."""
+    by_slug: dict[str, list[dict[str, str]]] = {}
+    with migrator_engine.begin() as conn:
+        tenant_ids = [
+            row[0]
+            for row in conn.execute(text("SELECT id FROM tenants ORDER BY created_at ASC")).all()
+        ]
+        for tid in tenant_ids:
+            set_tenant_context(conn, tid)
+            rows = conn.execute(
+                text(
+                    """
+                    SELECT q.slug, r.reason_code, r.short_note, r.status, r.created_at
+                    FROM question_problem_reports r
+                    JOIN questions q ON q.id = r.question_id
+                    ORDER BY r.created_at DESC
+                    """
+                )
+            ).mappings().all()
+            for row in rows:
+                by_slug.setdefault(str(row["slug"]), []).append(
+                    {
+                        "reason_code": str(row["reason_code"]),
+                        "short_note": str(row["short_note"]),
+                        "status": str(row["status"]),
+                        "created_at": row["created_at"].isoformat(),
+                    }
+                )
+    return by_slug
+
+
+def export_content_review_pack(
+    *,
+    seed_dir: Path,
+    output_path: Path,
+    reported_problems_by_slug: dict[str, list[dict[str, str]]] | None = None,
+) -> Path:
     """Render a clean human-readable Markdown content review pack with blank Reviewer Verdict fields."""
     skills: list[dict[str, Any]] = json.loads((seed_dir / "skills_v1.json").read_text(encoding="utf-8"))
     questions: list[dict[str, Any]] = json.loads((seed_dir / "diagnostic_questions_v1.json").read_text(encoding="utf-8"))
@@ -168,6 +207,13 @@ def export_content_review_pack(*, seed_dir: Path, output_path: Path) -> Path:
         )
         tagged = ", ".join(f"`{sl}`" for sl in q["skill_slugs"])
         sql_note = "_SQLite + PostgreSQL verified SQL example included_" if q.get("sql_verification") else "_Conceptual / analytical MCQ_"
+        reports_for_q = (reported_problems_by_slug or {}).get(q["slug"], [])
+        report_lines = []
+        if reports_for_q:
+            report_lines.append("- **Student Problem Reports:**")
+            for rep in reports_for_q:
+                note_part = f" — `{rep['short_note']}`" if rep["short_note"] else ""
+                report_lines.append(f"  - `{rep['reason_code']}` ({rep['status']}, {rep['created_at'][:10]}){note_part}")
         lines.extend(
             [
                 f"### 2.{idx} `{q['slug']}` (Pillar: `{q['pillar']}` | Difficulty: `{q['difficulty']}` | Status: `{q['status']}`)",
@@ -179,6 +225,7 @@ def export_content_review_pack(*, seed_dir: Path, output_path: Path) -> Path:
                 f"- **Correct Answer:** `{q['correct_option_key']}`",
                 f"- **Explanation:** {q['explanation']}",
                 f"- **Source / Author Note:** {q['source_author_note']}",
+                *report_lines,
                 "- **Reviewer Verdict:** `[ ] Approve  [ ] Edit Needed  [ ] Reject` | **Notes:** __________________________________________",
                 "",
             ]

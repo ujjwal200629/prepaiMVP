@@ -13,14 +13,23 @@ export interface AuthUser {
   full_name: string;
 }
 
+export interface ApiErrorDetails {
+  next_allowed_at?: string;
+  next_allowed_date?: string;
+  retry_after_seconds?: number;
+  [key: string]: unknown;
+}
+
 export class ApiError extends Error {
   status: number;
   code: string;
+  details?: ApiErrorDetails;
 
-  constructor(status: number, code: string, message: string) {
+  constructor(status: number, code: string, message: string, details?: ApiErrorDetails) {
     super(message);
     this.status = status;
     this.code = code;
+    this.details = details;
   }
 }
 
@@ -72,12 +81,12 @@ async function ensureCsrfToken(): Promise<string> {
 export async function parseApiError(res: Response): Promise<ApiError> {
   try {
     const data = (await res.json()) as {
-      error?: { code?: string; message?: string };
-      detail?: string | { error?: { code?: string; message?: string } };
+      error?: ({ code?: string; message?: string } & ApiErrorDetails);
+      detail?: string | { error?: ({ code?: string; message?: string } & ApiErrorDetails) };
     };
     const err = data.error ?? (typeof data.detail === "object" ? data.detail?.error : undefined);
     if (err?.message) {
-      return new ApiError(res.status, err.code ?? `HTTP_${res.status}`, err.message);
+      return new ApiError(res.status, err.code ?? `HTTP_${res.status}`, err.message, err);
     }
   } catch {
     // Fallback below on non-JSON response

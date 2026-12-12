@@ -119,12 +119,12 @@ def create_app(
         """Consent-gated Student Portal entrypoint; exposes debug AI card only in development."""
         is_dev = active_settings.app_env == "development"
         return {
-            "simulated": True,
+            "simulated": False,
             "show_ai_provider_status": is_dev,
             "user_id": str(principal.user_id),
             "tenant_id": str(principal.tenant_id),
             "role": principal.role,
-            "dashboard": "PHASE2_ACTIVE" if not is_dev else "DEV_ACTIVE",
+            "dashboard": "PHASE2_ACTIVE",
         }
 
     @app.get("/api/v1/university/overview")

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { GoalBudgetForm } from "@/components/GoalBudgetForm";
 import { PortalShell } from "@/components/PortalShell";
 import { StudentNav } from "@/components/StudentNav";
@@ -31,6 +31,8 @@ interface AiProviderStatus {
 export default function StudentDashboardPage() {
   const { status } = useAuth();
   const router = useRouter();
+  const routerRef = useRef(router);
+  routerRef.current = router;
 
   const [profile, setProfile] = useState<StudentProfile | null>(null);
   const [plan, setPlan] = useState<DailyPlanResponse | null>(null);
@@ -63,14 +65,14 @@ export default function StudentDashboardPage() {
       setError("");
     } catch (err) {
       if (isConsentRequiredError(err)) {
-        router.replace("/student/consent");
+        routerRef.current.replace("/student/consent");
         return;
       }
       setError(err instanceof ApiError ? err.message : "Could not load student dashboard.");
     } finally {
       setLoading(false);
     }
-  }, [router]);
+  }, []);
 
   useEffect(() => {
     if (status === "authenticated") {

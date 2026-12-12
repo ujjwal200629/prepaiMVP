@@ -303,6 +303,67 @@ describe("Phase 2 Step A: Student Goal Setup & Daily Plan Dashboard", () => {
     expect(await screen.findByText(/^Done$/i)).toBeInTheDocument();
   });
 
+  it("never shows SIMULATED badge on real student data even when dev AI provider card is shown", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation(async (url: RequestInfo | URL) => {
+        const t = String(url);
+        if (t.endsWith("/api/v1/auth/csrf")) return new Response(JSON.stringify({ csrf_token: "c.sig" }), { status: 200 });
+        if (t.endsWith("/api/v1/auth/refresh")) return new Response(JSON.stringify({ access_token: "tok", token_type: "bearer", expires_in: 900 }), { status: 200 });
+        if (t.endsWith("/api/v1/auth/me")) {
+          return new Response(
+            JSON.stringify({ user_id: "u1", tenant_id: "t1", role: "student", email: "s@alpha.edu.in", full_name: "Stu" }),
+            { status: 200 },
+          );
+        }
+        if (t.endsWith("/api/v1/student/dashboard")) {
+          return new Response(
+            JSON.stringify({
+              simulated: false,
+              show_ai_provider_status: true,
+              user_id: "u1",
+              tenant_id: "t1",
+              role: "student",
+              dashboard: "PHASE2_ACTIVE",
+            }),
+            { status: 200 },
+          );
+        }
+        if (t.endsWith("/api/v1/student/profile")) {
+          return new Response(
+            JSON.stringify({
+              profile_id: "p1",
+              target_track: "data_analyst",
+              daily_minutes_budget: 25,
+              department_id: null,
+              batch_id: null,
+              goal_confirmed_at: "2026-12-12T10:00:00Z",
+            }),
+            { status: 200 },
+          );
+        }
+        if (t.endsWith("/api/v1/student/plan/today")) {
+          return new Response(JSON.stringify(makePlanPayload()), { status: 200 });
+        }
+        if (t.endsWith("/api/v1/ai/provider-status")) {
+          return new Response(
+            JSON.stringify({ provider: "mock", simulated: true, ollama_enabled: false, hosted_enabled: false, task_types: ["explain"] }),
+            { status: 200 },
+          );
+        }
+        throw new Error(`Unexpected ${t}`);
+      }),
+    );
+
+    render(wrapWithAuth(<StudentDashboardPage />));
+    const planHeading = await screen.findByRole("heading", { name: /Today's Daily Plan/i });
+    const planSection = planHeading.closest("section") as HTMLElement;
+    expect(planSection).not.toHaveTextContent(/SIMULATED/i);
+    // Only the separate dev-only AI Provider card holds SIMULATED
+    const aiCard = (await screen.findByRole("heading", { name: /AI Provider Status/i })).closest("section") as HTMLElement;
+    expect(aiCard).toHaveTextContent(/SIMULATED/i);
+  });
+
   it("renders SIMULATED AI Provider Status only in dev student view and Admin shell", async () => {
     vi.stubGlobal(
       "fetch",

@@ -52,11 +52,12 @@
 | Method & Path | Role | Purpose |
 | :--- | :--- | :--- |
 | `GET/PUT /api/v1/student/profile` | `student` | Consent-gated track goal (`data_analyst`) & `daily_minutes_budget` (`15..60`, no free-text cohort) |
-| `POST /api/v1/student/diagnostic/start` | `student` | Starts or resumes `in_progress` diagnostic (14-day retake limit returns HTTP `409 Conflict` with `code="RETAKE_COOLDOWN_ACTIVE"`, `next_allowed_at`, `next_allowed_date`, `retry_after_seconds`; omits `correct_option_key`/`explanation`; randomized options; sets `draft_content_banner`) |
+| `POST /api/v1/student/diagnostic/start` | `student` | Starts or resumes `in_progress` diagnostic (14-day retake limit returns HTTP `409 Conflict` with `code="RETAKE_COOLDOWN_ACTIVE"`, `next_allowed_at`, `next_allowed_date`, `retry_after_seconds`; omits `correct_option_key`/`explanation`; randomized options; sets `draft_content_banner`; includes `current_question_index` and `draft_answers`) |
 | `GET /api/v1/student/diagnostic/history` | `student` | Returns full baseline diagnostic attempt history |
-| `GET /api/v1/student/diagnostic/{attempt_id}` | `student` | Loads attempt questions + saved draft answers (post-submit includes explanations only after submission) |
-| `PATCH /api/v1/student/diagnostic/{attempt_id}/save` | `student` | Saves partial answers in-progress without grading |
-| `POST /api/v1/student/diagnostic/{attempt_id}/submit` | `student` | Deterministic grader -> stores provisional pillar bands & qualifying `>=3`-item skill signals (`DRAFT` gated in prod) |
+| `GET /api/v1/student/diagnostic/{attempt_id}` | `student` | Loads attempt questions + saved draft answers and `current_question_index` (post-submit returns `PROVISIONAL` pillar results and explanations only after submission) |
+| `PATCH /api/v1/student/diagnostic/{attempt_id}/save` | `student` | Saves partial answers and active `current_question_index` in-progress without grading |
+| `POST /api/v1/student/diagnostic/{attempt_id}/submit` | `student` | Idempotent deterministic grader -> stores provisional pillar bands & qualifying `>=3`-item skill signals (`already_submitted=true` on repeat submit without duplicate rows; `DRAFT` gated in prod) |
+| `POST /api/v1/student/questions/{question_id}/report-problem` | `student` | Logs a structured question problem report (`reason_code`, `short_note` `<= 280` chars, idempotent per `(student_id, attempt_id, question_id)`; in-memory per-process rate limit `10 / 60s` -> `429 Retry-After`) |
 | `GET /api/v1/student/roadmap` | `student` | Topological Data Analyst skill DAG (`48` skills in dev/demo; `APPROVED` only in prod) with Stage `0..4` (`not_tested` = Stage 0, `confidence=null`) and `stage2_method` |
 | `GET/POST /api/v1/student/plan/today` & `/plan/recompute` | `student` | Deterministic `<= 4`-item daily plan fitting budget with human-readable `reason_text` (auto-recomputes on budget change & supersedes cached `DRAFT` plans in production) |
 | `POST /api/v1/student/plan/items/{item_id}/complete` | `student` | Marks daily plan task `completed_at` without promoting skill evidence stage (Stage 2 requires check item pass) |

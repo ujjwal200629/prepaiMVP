@@ -449,6 +449,7 @@ class DiagnosticAttempt(Base):
     draft_answers_json: Mapped[dict[str, str]] = mapped_column(
         JSONB, nullable=False, server_default=text("'{}'::jsonb")
     )
+    current_question_index: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
     overall_score_pct: Mapped[float | None] = mapped_column(Numeric(5, 2), nullable=True)
     pillar_scores_json: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     content_mode: Mapped[str] = mapped_column(String(16), nullable=False, server_default="DRAFT")
@@ -685,3 +686,29 @@ class DailyPlanItem(Base):
     priority_score: Mapped[float] = mapped_column(Numeric(8, 3), nullable=False)
     reason_text: Mapped[str] = mapped_column(Text, nullable=False)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class QuestionProblemReport(Base):
+    """Append-only student-submitted problem reports on diagnostic questions for review export."""
+
+    __tablename__ = "question_problem_reports"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False
+    )
+    student_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    question_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("questions.id", ondelete="RESTRICT"), nullable=False
+    )
+    attempt_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("diagnostic_attempts.id", ondelete="SET NULL"), nullable=True
+    )
+    reason_code: Mapped[str] = mapped_column(String(48), nullable=False)
+    short_note: Mapped[str] = mapped_column(String(280), nullable=False, server_default="")
+    status: Mapped[str] = mapped_column(String(24), nullable=False, server_default="open")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )

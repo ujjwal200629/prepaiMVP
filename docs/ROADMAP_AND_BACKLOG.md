@@ -63,6 +63,7 @@ Original baseline assumed general part-time (~15–20 hrs/wk = 30–45 weeks). A
 7. **Pre-Pilot Mandatory Backlog (Before Real Student / University Pilot):**
    - **TOTP MFA** mandatory for `super_admin` and `university_admin`.
    - **Self-service password reset** flow (hashed single-use token + OTP + session family revocation).
+   - **Shared distributed rate limiter** (replacing the in-memory per-process `InMemoryRateLimiter` for both auth endpoints and Step A/B `POST /api/v1/student/plan/recompute` + `POST /api/v1/student/questions/{id}/report-problem` before running multiple API workers).
    - **Legal review (HIGH PRIORITY)** of `tenant_visibility` consent wording and DPDP legal basis.
 
 ---

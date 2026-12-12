@@ -34,6 +34,7 @@ from app.domains.learning.diagnostic import (
     get_diagnostic_attempt_view,
     get_diagnostic_history,
     get_skill_check_item,
+    report_question_problem,
     save_diagnostic_draft,
     start_or_resume_diagnostic,
     submit_diagnostic_attempt,
@@ -59,9 +60,24 @@ class UpdateProfileRequest(BaseModel):
 
 
 class SaveDiagnosticRequest(BaseModel):
-    """Partial answers saved in-progress without grading."""
+    """Partial answers and active question cursor saved in-progress without grading."""
 
     answers: dict[str, str] = Field(default_factory=dict)
+    current_question_index: int | None = Field(default=None, ge=0)
+
+
+class ReportQuestionProblemRequest(BaseModel):
+    """Short bounded problem report on a diagnostic question (untrusted free text capped <=280 chars)."""
+
+    attempt_id: uuid.UUID | None = None
+    reason_code: Literal[
+        "unclear_prompt",
+        "wrong_answer_key",
+        "typo_or_formatting",
+        "broken_example",
+        "other",
+    ]
+    short_note: str = Field(default="", max_length=280)
 
 
 class SubmitDiagnosticRequest(BaseModel):
@@ -214,6 +230,7 @@ def student_save_diagnostic(
                 student_id=principal.user_id,
                 attempt_id=attempt_id,
                 answers=payload.answers,
+                current_question_index=payload.current_question_index,
             )
         except AttemptNotFoundError as exc:
             raise _err(status.HTTP_404_NOT_FOUND, exc.code, str(exc), request) from exc
@@ -392,6 +409,46 @@ def student_complete_learning(
             ) from exc
         except ValueError as exc:
             raise _err(status.HTTP_400_BAD_REQUEST, "INVALID_LEARNING_CHECK", str(exc), request) from exc
+
+
+@student_router.post("/questions/{question_id}/report-problem")
+def student_report_question_problem(
+    question_id: uuid.UUID,
+    payload: ReportQuestionProblemRequest,
+    request: Request,
+    principal: AuthenticatedPrincipal = Depends(require_required_consents),
+    settings: Settings = Depends(get_app_settings),
+) -> dict[str, object]:
+    decision = request.app.state.rate_limiter.check_and_consume(
+        f"question_report:{principal.tenant_id}:{principal.user_id}",
+        limit=10,
+        window_seconds=60,
+    )
+    if not decision.allowed:
+        raise _err(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            "RATE_LIMIT_EXCEEDED",
+            "Too many problem reports submitted. Please wait before reporting another question.",
+            request,
+            headers={"Retry-After": str(decision.retry_after_seconds)},
+            extra={"retry_after_seconds": decision.retry_after_seconds},
+        )
+    engine = get_runtime_engine(settings.database_url)
+    with engine.begin() as conn:
+        try:
+            return report_question_problem(
+                conn,
+                tenant_id=principal.tenant_id,
+                student_id=principal.user_id,
+                question_id=question_id,
+                reason_code=payload.reason_code,
+                short_note=payload.short_note,
+                attempt_id=payload.attempt_id,
+            )
+        except LookupError as exc:
+            raise _err(status.HTTP_404_NOT_FOUND, "NOT_FOUND", str(exc), request) from exc
+        except ValueError as exc:
+            raise _err(status.HTTP_422_UNPROCESSABLE_ENTITY, "INVALID_REPORT", str(exc), request) from exc
 
 
 @university_router.post("/departments", status_code=status.HTTP_201_CREATED)

@@ -22,9 +22,9 @@
    - 6-digit OTP (`secrets.randbelow`) stored HMAC-SHA256 hashed in `email_otps` using a **separate `OTP_HMAC_KEYS` secret** (never the JWT secret) plus key ID **`kid`** (`key_id`) for rotation, `10-minute` TTL, max `5` verification attempts, single-use.
    - `ConsoleEmailSender` (`SIMULATED`) never logs OTP values outside `app_env == "development"`.
    - **Delivery Caveat:** FastAPI `BackgroundTasks` email dispatch in Phase 1 is **not durable** (tasks are lost on process crash/restart) and will move to the transactional PostgreSQL outbox/worker in Phase 2.
-8. **Rate Limiting Interface & Proxy Trust:** Rate limiting sits behind a `RateLimiter` interface (in-memory sliding-window + exponential backoff + bounded `max_keys` LRU eviction now; per-IP and per-account without permanent victim account lockout), with `TRUST_PROXY_HEADERS=false` by default so `X-Forwarded-For` cannot be spoofed.
+8. **Rate Limiting Interface & Proxy Trust:** Rate limiting sits behind a `RateLimiter` interface (in-memory per-process sliding-window + exponential backoff + bounded `max_keys` LRU eviction now; per-IP and per-account without permanent victim account lockout), covering auth routes, `POST /api/v1/student/plan/recompute`, and `POST /api/v1/student/questions/{id}/report-problem` (`TRUST_PROXY_HEADERS=false` by default so `X-Forwarded-For` cannot be spoofed; shared DB/Redis store required before multi-worker pilot).
 9. **Log Redaction & Audit Throttling:** Request logs (`prepai.http`) never record `Cookie` headers, `Authorization` headers, or auth request bodies. Unknown-tenant login failures log to `prepai.security` (never writing tenant `audit_logs` rows); known-tenant failed-login `audit_logs` writes are rate-limited.
-10. **Pre-Pilot Mandatory Backlog Items:** **TOTP MFA** for `super_admin` and `university_admin` and **self-service password reset** must ship before any real-student pilot.
+10. **Pre-Pilot Mandatory Backlog Items:** **TOTP MFA** for `super_admin` and `university_admin`, **self-service password reset**, and upgrading the in-memory per-process `RateLimiter` (shared across auth routes, `/plan/recompute`, and `/report-problem`) to a shared multi-worker store must ship before any real-student pilot.
 
 ### RBAC Roles (Single Source of Truth: `memberships`)
 | Role | Scope | Allowed Actions |

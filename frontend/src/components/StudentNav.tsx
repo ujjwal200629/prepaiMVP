@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 
 const NAV_ITEMS = [
   { href: "/student/dashboard", label: "Today's Plan" },
+  { href: "/student/diagnostic", label: "Baseline Diagnostic" },
   { href: "/student/goal", label: "Goal & Daily Budget" },
   { href: "/student/consent", label: "Privacy & Consent" },
 ] as const;
@@ -15,7 +16,10 @@ export function StudentNav() {
   return (
     <nav aria-label="Student portal navigation" className="mb-5 flex flex-wrap gap-2">
       {NAV_ITEMS.map((item) => {
-        const active = pathname === item.href;
+        const active =
+          item.href === "/student/diagnostic"
+            ? pathname.startsWith("/student/diagnostic")
+            : pathname === item.href;
         return (
           <Link
             key={item.href}

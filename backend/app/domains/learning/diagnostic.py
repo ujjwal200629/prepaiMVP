@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import random
+import re
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -159,7 +160,7 @@ def start_or_resume_diagnostic(
     active = conn.execute(
         text(
             """
-            SELECT id, status, question_order_json, draft_answers_json, content_mode, started_at, last_saved_at
+            SELECT id, status, question_order_json, draft_answers_json, current_question_index, content_mode, started_at, last_saved_at
             FROM diagnostic_attempts
             WHERE student_id = :uid AND track = :track AND status = 'in_progress'
             LIMIT 1
@@ -169,6 +170,9 @@ def start_or_resume_diagnostic(
     ).mappings().first()
 
     if active:
+        order_list = list(active["question_order_json"])
+        max_idx = max(0, len(order_list) - 1)
+        cur_idx = min(max(0, int(active["current_question_index"] or 0)), max_idx)
         return {
             "attempt_id": str(active["id"]),
             "status": active["status"],
@@ -177,10 +181,9 @@ def start_or_resume_diagnostic(
             "draft_content_banner": policy.draft_content_banner or active["content_mode"] == "DRAFT",
             "started_at": active["started_at"].isoformat(),
             "last_saved_at": active["last_saved_at"].isoformat(),
+            "current_question_index": cur_idx,
             "draft_answers": dict(active["draft_answers_json"] or {}),
-            "questions": _serialize_questions_for_attempt(
-                conn, question_order_json=list(active["question_order_json"])
-            ),
+            "questions": _serialize_questions_for_attempt(conn, question_order_json=order_list),
         }
 
     # Check 14-day retake limit
@@ -278,8 +281,90 @@ def start_or_resume_diagnostic(
         "draft_content_banner": policy.draft_content_banner,
         "started_at": row["started_at"].isoformat(),
         "last_saved_at": row["last_saved_at"].isoformat(),
+        "current_question_index": 0,
         "draft_answers": {},
         "questions": _serialize_questions_for_attempt(conn, question_order_json=order_spec),
+    }
+
+
+def _build_submitted_result_payload(
+    conn: Connection,
+    *,
+    attempt: Any,
+    already_submitted: bool,
+) -> dict[str, Any]:
+    """Build deterministic post-submit diagnostic review payload (never callable while in_progress)."""
+    order_spec = list(attempt["question_order_json"])
+    q_ids = [str(item["question_id"]) for item in order_spec]
+    q_rows = conn.execute(
+        text(
+            """
+            SELECT id, slug, pillar, prompt, options_json, correct_option_key, explanation
+            FROM questions
+            WHERE id = ANY(CAST(:qids AS uuid[]))
+            """
+        ),
+        {"qids": q_ids},
+    ).mappings().all()
+    q_by_id = {str(r["id"]): r for r in q_rows}
+
+    ans_rows = conn.execute(
+        text(
+            """
+            SELECT question_id, selected_option_key, is_correct
+            FROM attempt_answers
+            WHERE attempt_id = :aid
+            """
+        ),
+        {"aid": str(attempt["id"])},
+    ).mappings().all()
+    ans_by_qid = {str(r["question_id"]): r for r in ans_rows}
+
+    item_feedback: list[dict[str, Any]] = []
+    total_correct = 0
+    for item in order_spec:
+        qid = str(item["question_id"])
+        q = q_by_id.get(qid)
+        if not q:
+            continue
+        ans = ans_by_qid.get(qid)
+        selected = str(ans["selected_option_key"]) if ans else ""
+        is_corr = bool(ans["is_correct"]) if ans else False
+        if is_corr:
+            total_correct += 1
+        opt_map = {o["key"]: o["text"] for o in q["options_json"]}
+        ordered_opts = [
+            {"key": k, "text": opt_map[k]}
+            for k in item["option_order"]
+            if k in opt_map
+        ]
+        item_feedback.append(
+            {
+                "question_id": qid,
+                "slug": q["slug"],
+                "pillar": q["pillar"],
+                "prompt": q["prompt"],
+                "options": ordered_opts,
+                "selected_option_key": selected,
+                "correct_option_key": q["correct_option_key"],
+                "is_correct": is_corr,
+                "explanation": q["explanation"],
+            }
+        )
+
+    return {
+        "attempt_id": str(attempt["id"]),
+        "status": "submitted",
+        "track": attempt["track"],
+        "is_provisional": True,
+        "already_submitted": already_submitted,
+        "draft_content_banner": attempt["content_mode"] == "DRAFT",
+        "overall_score_pct": float(attempt["overall_score_pct"] or 0.0),
+        "items_correct": total_correct,
+        "items_total": len(order_spec),
+        "pillar_results": list(attempt["pillar_scores_json"] or []),
+        "item_feedback": item_feedback,
+        "submitted_at": attempt["submitted_at"].isoformat() if attempt["submitted_at"] else None,
     }
 
 
@@ -295,7 +380,8 @@ def get_diagnostic_attempt_view(
     attempt = conn.execute(
         text(
             """
-            SELECT id, track, status, question_order_json, draft_answers_json, overall_score_pct, pillar_scores_json, content_mode, started_at, last_saved_at, submitted_at
+            SELECT id, track, status, question_order_json, draft_answers_json, current_question_index,
+                   overall_score_pct, pillar_scores_json, content_mode, started_at, last_saved_at, submitted_at
             FROM diagnostic_attempts
             WHERE id = :aid AND student_id = :uid
             """
@@ -305,23 +391,24 @@ def get_diagnostic_attempt_view(
     if not attempt:
         raise AttemptNotFoundError("Diagnostic attempt not found.")
 
-    base: dict[str, Any] = {
+    if attempt["status"] == "submitted":
+        return _build_submitted_result_payload(conn, attempt=attempt, already_submitted=True)
+
+    order_list = list(attempt["question_order_json"])
+    max_idx = max(0, len(order_list) - 1)
+    cur_idx = min(max(0, int(attempt["current_question_index"] or 0)), max_idx)
+    return {
         "attempt_id": str(attempt["id"]),
         "track": attempt["track"],
         "status": attempt["status"],
         "draft_content_banner": attempt["content_mode"] == "DRAFT",
         "started_at": attempt["started_at"].isoformat(),
         "last_saved_at": attempt["last_saved_at"].isoformat(),
-        "submitted_at": attempt["submitted_at"].isoformat() if attempt["submitted_at"] else None,
+        "submitted_at": None,
+        "current_question_index": cur_idx,
         "draft_answers": dict(attempt["draft_answers_json"] or {}),
-        "questions": _serialize_questions_for_attempt(
-            conn, question_order_json=list(attempt["question_order_json"])
-        ),
+        "questions": _serialize_questions_for_attempt(conn, question_order_json=order_list),
     }
-    if attempt["status"] == "submitted":
-        base["overall_score_pct"] = float(attempt["overall_score_pct"] or 0.0)
-        base["pillar_results"] = attempt["pillar_scores_json"]
-    return base
 
 
 def save_diagnostic_draft(
@@ -331,13 +418,14 @@ def save_diagnostic_draft(
     student_id: uuid.UUID,
     attempt_id: uuid.UUID,
     answers: dict[str, str],
+    current_question_index: int | None = None,
 ) -> dict[str, Any]:
-    """Persist partial in-progress answers without grading or revealing keys."""
+    """Persist partial in-progress answers and active question cursor without grading or revealing keys."""
     set_tenant_context(conn, tenant_id)
     attempt = conn.execute(
         text(
             """
-            SELECT id, status, question_order_json, draft_answers_json
+            SELECT id, status, question_order_json, draft_answers_json, current_question_index
             FROM diagnostic_attempts
             WHERE id = :aid AND student_id = :uid
             FOR UPDATE
@@ -351,13 +439,20 @@ def save_diagnostic_draft(
     if attempt["status"] != "in_progress":
         raise AttemptAlreadySubmittedError("Attempt has already been submitted.")
 
+    order_list = list(attempt["question_order_json"])
     allowed_options = {
-        str(e["question_id"]): set(e["option_order"]) for e in attempt["question_order_json"]
+        str(e["question_id"]): set(e["option_order"]) for e in order_list
     }
     merged = dict(attempt["draft_answers_json"] or {})
     for qid, choice in answers.items():
         if qid in allowed_options and choice in allowed_options[qid]:
             merged[qid] = choice
+
+    max_idx = max(0, len(order_list) - 1)
+    if current_question_index is not None:
+        next_idx = min(max(0, int(current_question_index)), max_idx)
+    else:
+        next_idx = min(max(0, int(attempt["current_question_index"] or 0)), max_idx)
 
     now = datetime.now(timezone.utc)
     conn.execute(
@@ -365,15 +460,17 @@ def save_diagnostic_draft(
             """
             UPDATE diagnostic_attempts
             SET draft_answers_json = CAST(:draft AS jsonb),
+                current_question_index = :cidx,
                 last_saved_at = :now
             WHERE id = :aid
             """
         ),
-        {"draft": json.dumps(merged), "now": now, "aid": str(attempt_id)},
+        {"draft": json.dumps(merged), "cidx": next_idx, "now": now, "aid": str(attempt_id)},
     )
     return {
         "attempt_id": str(attempt_id),
         "status": "in_progress",
+        "current_question_index": next_idx,
         "draft_answers": merged,
         "last_saved_at": now.isoformat(),
     }
@@ -388,14 +485,15 @@ def submit_diagnostic_attempt(
     attempt_id: uuid.UUID,
     answers: dict[str, str],
 ) -> dict[str, Any]:
-    """Grade baseline diagnostic deterministically, write pillar diagnostics & min-3 skill signals (never Stage 2-4)."""
+    """Grade baseline diagnostic idempotently, writing pillar diagnostics & min-3 skill signals (never Stage 2-4)."""
     del settings  # Attempt already locked content_mode at creation
     set_tenant_context(conn, tenant_id)
 
     attempt = conn.execute(
         text(
             """
-            SELECT id, track, status, question_order_json, draft_answers_json, content_mode
+            SELECT id, track, status, question_order_json, draft_answers_json, overall_score_pct,
+                   pillar_scores_json, content_mode, submitted_at
             FROM diagnostic_attempts
             WHERE id = :aid AND student_id = :uid
             FOR UPDATE
@@ -406,8 +504,11 @@ def submit_diagnostic_attempt(
 
     if not attempt:
         raise AttemptNotFoundError("Diagnostic attempt not found.")
+    if attempt["status"] == "submitted":
+        # Strictly idempotent: double submission returns existing graded results with zero duplicate writes
+        return _build_submitted_result_payload(conn, attempt=attempt, already_submitted=True)
     if attempt["status"] != "in_progress":
-        raise AttemptAlreadySubmittedError("Attempt has already been submitted.")
+        raise AttemptAlreadySubmittedError("Attempt cannot be submitted.")
 
     merged_answers = dict(attempt["draft_answers_json"] or {})
     merged_answers.update({str(k): str(v) for k, v in answers.items()})
@@ -418,7 +519,7 @@ def submit_diagnostic_attempt(
     q_rows = conn.execute(
         text(
             """
-            SELECT id, slug, pillar, correct_option_key, explanation
+            SELECT id, slug, pillar, prompt, options_json, correct_option_key, explanation
             FROM questions
             WHERE id = ANY(CAST(:qids AS uuid[]))
             """
@@ -486,11 +587,19 @@ def submit_diagnostic_attempt(
                 "now": now,
             },
         )
+        opt_map = {o["key"]: o["text"] for o in q["options_json"]}
+        ordered_opts = [
+            {"key": k, "text": opt_map[k]}
+            for k in item["option_order"]
+            if k in opt_map
+        ]
         item_feedback.append(
             {
                 "question_id": qid,
                 "slug": q["slug"],
                 "pillar": q["pillar"],
+                "prompt": q["prompt"],
+                "options": ordered_opts,
                 "selected_option_key": selected,
                 "correct_option_key": q["correct_option_key"],
                 "is_correct": is_correct,
@@ -641,6 +750,7 @@ def submit_diagnostic_attempt(
         "status": "submitted",
         "track": attempt["track"],
         "is_provisional": True,
+        "already_submitted": False,
         "draft_content_banner": attempt["content_mode"] == "DRAFT",
         "overall_score_pct": overall_pct,
         "items_correct": total_correct,
@@ -975,4 +1085,113 @@ def complete_learning_check(
         "stage": "learning_completed",
         "stage2_method": "check_passed",
         "explanation": chk["explanation"],
+    }
+
+
+VALID_REPORT_REASONS = frozenset(
+    {"unclear_prompt", "wrong_answer_key", "typo_or_formatting", "broken_example", "other"}
+)
+
+
+def report_question_problem(
+    conn: Connection,
+    *,
+    tenant_id: uuid.UUID,
+    student_id: uuid.UUID,
+    question_id: uuid.UUID,
+    reason_code: str,
+    short_note: str = "",
+    attempt_id: uuid.UUID | None = None,
+) -> dict[str, Any]:
+    """Record a student question problem report idempotently inside the tenant scope."""
+    if reason_code not in VALID_REPORT_REASONS:
+        raise ValueError(f"Invalid reason_code {reason_code!r}.")
+
+    cleaned_note = re.sub(r"[\x00-\x1f\x7f]", " ", short_note or "").strip()
+    if len(cleaned_note) > 280:
+        raise ValueError("short_note must be at most 280 characters.")
+
+    set_tenant_context(conn, tenant_id)
+    q_exists = conn.execute(
+        text("SELECT 1 FROM questions WHERE id = :qid"),
+        {"qid": str(question_id)},
+    ).first()
+    if not q_exists:
+        raise LookupError("Question not found.")
+
+    if attempt_id is not None:
+        own_attempt = conn.execute(
+            text("SELECT 1 FROM diagnostic_attempts WHERE id = :aid AND student_id = :uid"),
+            {"aid": str(attempt_id), "uid": str(student_id)},
+        ).first()
+        if not own_attempt:
+            raise LookupError("Diagnostic attempt not found.")
+
+        existing = conn.execute(
+            text(
+                """
+                SELECT id, reason_code, short_note, status, created_at
+                FROM question_problem_reports
+                WHERE student_id = :uid AND attempt_id = :aid AND question_id = :qid
+                LIMIT 1
+                """
+            ),
+            {"uid": str(student_id), "aid": str(attempt_id), "qid": str(question_id)},
+        ).mappings().first()
+        if existing:
+            return {
+                "report_id": str(existing["id"]),
+                "question_id": str(question_id),
+                "attempt_id": str(attempt_id),
+                "reason_code": existing["reason_code"],
+                "short_note": existing["short_note"],
+                "status": existing["status"],
+                "already_reported": True,
+                "created_at": existing["created_at"].isoformat(),
+            }
+
+    rid = uuid.uuid4()
+    now = datetime.now(timezone.utc)
+    row = conn.execute(
+        text(
+            """
+            INSERT INTO question_problem_reports (
+                id, tenant_id, student_id, question_id, attempt_id, reason_code, short_note, status, created_at
+            )
+            VALUES (:id, :tid, :uid, :qid, :aid, :rc, :note, 'open', :now)
+            RETURNING id, created_at
+            """
+        ),
+        {
+            "id": str(rid),
+            "tid": str(tenant_id),
+            "uid": str(student_id),
+            "qid": str(question_id),
+            "aid": str(attempt_id) if attempt_id else None,
+            "rc": reason_code,
+            "note": cleaned_note,
+            "now": now,
+        },
+    ).mappings().one()
+
+    _insert_audit_log(
+        conn,
+        tenant_id=tenant_id,
+        actor_id=student_id,
+        actor_role="student",
+        action="question_problem_reported",
+        reason=reason_code,
+        target_type="question",
+        target_id=question_id,
+        metadata={"reason_code": reason_code, "note_length": len(cleaned_note)},
+    )
+    return {
+        "report_id": str(row["id"]),
+        "question_id": str(question_id),
+        "attempt_id": str(attempt_id) if attempt_id else None,
+        "reason_code": reason_code,
+        "short_note": cleaned_note,
+        "status": "open",
+        "already_reported": False,
+        "created_at": row["created_at"].isoformat(),
     }
