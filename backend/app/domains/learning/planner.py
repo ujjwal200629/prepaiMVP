@@ -459,12 +459,6 @@ def generate_or_get_daily_plan(
     if existing and not force_recompute and not stale_draft_in_prod and not budget_changed:
         return _load_plan_by_id(conn, plan_row=existing, draft_banner=policy.draft_content_banner)
 
-    if existing and (force_recompute or stale_draft_in_prod or budget_changed):
-        conn.execute(
-            text("UPDATE daily_plans SET status = 'superseded' WHERE id = :pid"),
-            {"pid": str(existing["id"])},
-        )
-
     roadmap = compute_student_roadmap_and_gaps(
         conn, settings=settings, tenant_id=tenant_id, student_id=student_id, track=profile["target_track"]
     )
@@ -502,6 +496,44 @@ def generate_or_get_daily_plan(
             }
         )
         total_mins += est_mins
+
+    if existing:
+        existing_items = conn.execute(
+            text(
+                """
+                SELECT skill_id, resource_id, item_type, estimated_mins
+                FROM daily_plan_items
+                WHERE plan_id = :pid
+                ORDER BY item_order ASC
+                """
+            ),
+            {"pid": str(existing["id"])},
+        ).mappings().all()
+        existing_sig = [
+            (
+                str(r["skill_id"]),
+                str(r["resource_id"]) if r["resource_id"] else None,
+                str(r["item_type"]),
+                int(r["estimated_mins"]),
+            )
+            for r in existing_items
+        ]
+        candidate_sig = [
+            (
+                str(item["skill_id"]),
+                str(item["resource_id"]) if item["resource_id"] else None,
+                str(item["item_type"]),
+                int(item["estimated_mins"]),
+            )
+            for item in selected
+        ]
+        if not stale_draft_in_prod and not budget_changed and existing_sig == candidate_sig:
+            return _load_plan_by_id(conn, plan_row=existing, draft_banner=policy.draft_content_banner)
+
+        conn.execute(
+            text("UPDATE daily_plans SET status = 'superseded' WHERE id = :pid"),
+            {"pid": str(existing["id"])},
+        )
 
     plan_id = uuid.uuid4()
     plan_row = conn.execute(
@@ -574,22 +606,44 @@ def mark_plan_item_done(
     student_id: uuid.UUID,
     item_id: uuid.UUID,
 ) -> dict[str, Any]:
-    """Record daily task completion timestamp without promoting Stage 0 skills to Stage 2."""
+    """Record daily task completion timestamp idempotently without promoting Stage 0 skills to Stage 2."""
     set_tenant_context(conn, tenant_id)
+    existing = conn.execute(
+        text(
+            """
+            SELECT id, plan_id, skill_id, completed_at
+            FROM daily_plan_items
+            WHERE id = :iid AND student_id = :uid
+            FOR UPDATE
+            """
+        ),
+        {"iid": str(item_id), "uid": str(student_id)},
+    ).mappings().first()
+    if not existing:
+        raise LookupError("Daily plan item not found.")
+
+    if existing["completed_at"] is not None:
+        return {
+            "item_id": str(existing["id"]),
+            "plan_id": str(existing["plan_id"]),
+            "skill_id": str(existing["skill_id"]),
+            "completed_at": existing["completed_at"].isoformat(),
+            "already_completed": True,
+            "stage2_promoted": False,
+        }
+
     now = datetime.now(timezone.utc)
     row = conn.execute(
         text(
             """
             UPDATE daily_plan_items
-            SET completed_at = COALESCE(completed_at, :now)
+            SET completed_at = :now
             WHERE id = :iid AND student_id = :uid
             RETURNING id, plan_id, skill_id, completed_at
             """
         ),
         {"iid": str(item_id), "uid": str(student_id), "now": now},
-    ).mappings().first()
-    if not row:
-        raise LookupError("Daily plan item not found.")
+    ).mappings().one()
 
     _insert_audit_log(
         conn,
@@ -607,5 +661,6 @@ def mark_plan_item_done(
         "plan_id": str(row["plan_id"]),
         "skill_id": str(row["skill_id"]),
         "completed_at": row["completed_at"].isoformat(),
+        "already_completed": False,
         "stage2_promoted": False,
     }

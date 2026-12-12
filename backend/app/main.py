@@ -116,13 +116,15 @@ def create_app(
     def student_dashboard(
         principal: AuthenticatedPrincipal = Depends(require_required_consents),
     ) -> dict[str, object]:
-        """Minimal consent-gated Student Portal shell (SIMULATED)."""
+        """Consent-gated Student Portal entrypoint; exposes debug AI card only in development."""
+        is_dev = active_settings.app_env == "development"
         return {
             "simulated": True,
+            "show_ai_provider_status": is_dev,
             "user_id": str(principal.user_id),
             "tenant_id": str(principal.tenant_id),
             "role": principal.role,
-            "dashboard": "SIMULATED_SHELL",
+            "dashboard": "PHASE2_ACTIVE" if not is_dev else "DEV_ACTIVE",
         }
 
     @app.get("/api/v1/university/overview")

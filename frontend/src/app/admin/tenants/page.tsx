@@ -13,6 +13,13 @@ interface TenantRow {
   is_platform: boolean;
 }
 
+interface AiProviderStatus {
+  provider: string;
+  simulated: boolean;
+  ollama_enabled: boolean;
+  hosted_enabled: boolean;
+}
+
 interface AdminTenantsPayload {
   simulated: boolean;
   actor_id: string;
@@ -24,6 +31,7 @@ interface AdminTenantsPayload {
 export default function AdminTenantsPage() {
   const { status } = useAuth();
   const [data, setData] = useState<AdminTenantsPayload | null>(null);
+  const [aiStatus, setAiStatus] = useState<AiProviderStatus | null>(null);
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -31,10 +39,17 @@ export default function AdminTenantsPage() {
     let active = true;
     (async () => {
       try {
-        const res = await apiFetch("/api/v1/admin/tenants", { method: "GET" });
+        const [res, aiRes] = await Promise.all([
+          apiFetch("/api/v1/admin/tenants", { method: "GET" }),
+          apiFetch("/api/v1/ai/provider-status", { method: "GET" }),
+        ]);
         if (!res.ok) throw await parseApiError(res);
         const payload = (await res.json()) as AdminTenantsPayload;
-        if (active) setData(payload);
+        const aiPayload = aiRes.ok ? ((await aiRes.json()) as AiProviderStatus) : null;
+        if (active) {
+          setData(payload);
+          setAiStatus(aiPayload);
+        }
       } catch (err) {
         if (active) setError(err instanceof ApiError ? err.message : "Could not load platform tenants.");
       }
@@ -81,6 +96,22 @@ export default function AdminTenantsPage() {
               </li>
             ))}
           </ul>
+
+          {aiStatus && (
+            <section className="mt-5 rounded-lg border border-slate-200 bg-slate-50 p-4">
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-semibold text-slate-900">AI Provider Status</h3>
+                <span className="rounded bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
+                  {aiStatus.simulated ? "SIMULATED" : "ACTIVE"}
+                </span>
+              </div>
+              <p className="mt-1 text-xs text-slate-600">
+                Provider: <span className="font-mono font-semibold">{aiStatus.provider}</span> · Ollama:{" "}
+                <span className="font-mono">{String(aiStatus.ollama_enabled)}</span> · Hosted:{" "}
+                <span className="font-mono">{String(aiStatus.hosted_enabled)}</span>
+              </p>
+            </section>
+          )}
         </div>
       )}
     </PortalShell>

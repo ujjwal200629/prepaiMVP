@@ -16,6 +16,7 @@ from app.domains.learning.planner import (
     MAX_DAILY_PLAN_ITEMS,
     compute_student_roadmap_and_gaps,
     generate_or_get_daily_plan,
+    update_student_goal_profile,
 )
 
 
@@ -141,7 +142,14 @@ def test_daily_plan_enforces_max_4_items_budget_reasons_and_recompute() -> None:
             )
             assert p1_again["plan_id"] == p1["plan_id"]
 
-            # Recompute creates new active plan and marks old superseded
+            # Updating budget changes inputs -> recompute creates new active plan and marks old superseded
+            update_student_goal_profile(
+                conn,
+                tenant_id=tid,
+                user_id=uid,
+                target_track="data_analyst",
+                daily_minutes_budget=25,
+            )
             p2 = generate_or_get_daily_plan(
                 conn,
                 settings=settings,
@@ -152,6 +160,17 @@ def test_daily_plan_enforces_max_4_items_budget_reasons_and_recompute() -> None:
             )
             assert p2["plan_id"] != p1["plan_id"]
             assert 1 <= len(p2["items"]) <= MAX_DAILY_PLAN_ITEMS
+
+            # Recompute again with unchanged inputs is strictly idempotent (same plan_id)
+            p3 = generate_or_get_daily_plan(
+                conn,
+                settings=settings,
+                tenant_id=tid,
+                student_id=uid,
+                plan_date=date(2026, 12, 12),
+                force_recompute=True,
+            )
+            assert p3["plan_id"] == p2["plan_id"]
     finally:
         _cleanup_tenant(migrator_engine, tid)
         app_engine.dispose()

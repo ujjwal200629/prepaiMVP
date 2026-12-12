@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import os
 import random
+import secrets
 import uuid
 from pathlib import Path
 
@@ -132,59 +134,65 @@ def _assert_partition_privacy(*, overall_sup: dict, raw_groups: list[dict], pub_
 
 def test_randomized_property_small_cohort_cannot_be_recovered_by_subtraction() -> None:
     """Property test across 150 randomized multi-department + overlapping-batch cohorts verifying privacy invariants."""
-    rng = random.Random(20261212)
+    env_seed = os.environ.get("PREPAI_COHORT_PROP_SEED", "").strip()
+    seed = int(env_seed) if env_seed else secrets.randbits(32)
+    rng = random.Random(seed)
 
-    for trial in range(150):
-        n_depts = rng.randint(2, 6)
-        n_batches = rng.randint(2, 4)
+    try:
+        for trial in range(150):
+            n_depts = rng.randint(2, 6)
+            n_batches = rng.randint(2, 4)
 
-        # Ensure diverse cohort sizes including tiny (<5), zero, boundary (5), and medium (6..15) groups
-        students: list[tuple[str, str, bool]] = []
-        dept_names = [f"D{i}" for i in range(n_depts)]
-        batch_names = [f"B{j}" for j in range(n_batches)]
+            # Ensure diverse cohort sizes including tiny (<5), zero, boundary (5), and medium (6..15) groups
+            students: list[tuple[str, str, bool]] = []
+            dept_names = [f"D{i}" for i in range(n_depts)]
+            batch_names = [f"B{j}" for j in range(n_batches)]
 
-        # Intentionally inject small (1..4) group sizes in most trials + mixed overlapping assignments
-        for d_idx, d_name in enumerate(dept_names):
-            if d_idx == 0 and trial % 5 != 0:
-                size = rng.randint(1, 4)
-            else:
-                size = rng.choice([0, 1, 2, 3, 4, 5, 6, 8, 11])
-            for _ in range(size):
-                b_name = rng.choice(batch_names)
-                comp = rng.random() < rng.choice([0.15, 0.5, 0.85])
-                students.append((d_name, b_name, comp))
+            # Intentionally inject small (1..4) group sizes in most trials + mixed overlapping assignments
+            for d_idx, d_name in enumerate(dept_names):
+                if d_idx == 0 and trial % 5 != 0:
+                    size = rng.randint(1, 4)
+                else:
+                    size = rng.choice([0, 1, 2, 3, 4, 5, 6, 8, 11])
+                for _ in range(size):
+                    b_name = rng.choice(batch_names)
+                    comp = rng.random() < rng.choice([0.15, 0.5, 0.85])
+                    students.append((d_name, b_name, comp))
 
-        if not students:
-            students.append((dept_names[0], batch_names[0], rng.choice([True, False])))
+            if not students:
+                students.append((dept_names[0], batch_names[0], rng.choice([True, False])))
 
-        ov_total = len(students)
-        ov_comp = sum(1 for _, _, c in students if c)
-        overall_sup = apply_complementary_suppression(
-            [{"key": "overall", "total_students": ov_total, "completed_students": ov_comp}]
-        )[0]
+            ov_total = len(students)
+            ov_comp = sum(1 for _, _, c in students if c)
+            overall_sup = apply_complementary_suppression(
+                [{"key": "overall", "total_students": ov_total, "completed_students": ov_comp}]
+            )[0]
 
-        dept_raw = [
-            {
-                "key": d,
-                "total_students": sum(1 for sd, _, _ in students if sd == d),
-                "completed_students": sum(1 for sd, _, sc in students if sd == d and sc),
-            }
-            for d in dept_names
-        ]
-        batch_raw = [
-            {
-                "key": b,
-                "total_students": sum(1 for _, sb, _ in students if sb == b),
-                "completed_students": sum(1 for _, sb, sc in students if sb == b and sc),
-            }
-            for b in batch_names
-        ]
+            dept_raw = [
+                {
+                    "key": d,
+                    "total_students": sum(1 for sd, _, _ in students if sd == d),
+                    "completed_students": sum(1 for sd, _, sc in students if sd == d and sc),
+                }
+                for d in dept_names
+            ]
+            batch_raw = [
+                {
+                    "key": b,
+                    "total_students": sum(1 for _, sb, _ in students if sb == b),
+                    "completed_students": sum(1 for _, sb, sc in students if sb == b and sc),
+                }
+                for b in batch_names
+            ]
 
-        dept_pub = apply_complementary_suppression(dept_raw)
-        batch_pub = apply_complementary_suppression(batch_raw)
+            dept_pub = apply_complementary_suppression(dept_raw)
+            batch_pub = apply_complementary_suppression(batch_raw)
 
-        _assert_partition_privacy(overall_sup=overall_sup, raw_groups=dept_raw, pub_groups=dept_pub)
-        _assert_partition_privacy(overall_sup=overall_sup, raw_groups=batch_raw, pub_groups=batch_pub)
+            _assert_partition_privacy(overall_sup=overall_sup, raw_groups=dept_raw, pub_groups=dept_pub)
+            _assert_partition_privacy(overall_sup=overall_sup, raw_groups=batch_raw, pub_groups=batch_pub)
+    except AssertionError as exc:
+        print(f"PREPAI_COHORT_PROP_SEED={seed}")
+        raise AssertionError(f"Cohort property failed (PREPAI_COHORT_PROP_SEED={seed}): {exc}") from exc
 
 
 def test_daily_plans_15_and_60_minute_budgets_never_exceed_budget_and_max_4_items() -> None:
@@ -277,4 +285,66 @@ def test_daily_plan_item_mark_done_sets_completed_at_without_forging_stage_2() -
     finally:
         _cleanup_tenant(migrator_engine, tid)
         _cleanup_tenant(migrator_engine, other_tid)
+        migrator_engine.dispose()
+
+
+def test_recompute_and_mark_done_idempotency_no_duplicate_audit_and_rate_limit() -> None:
+    """Double clicks on Mark Done and Recompute do not duplicate audit logs or mutate identical plans, and Recompute is rate-limited."""
+    settings = get_settings().model_copy(update={"app_env": "development"})
+    migrator_engine = create_engine(settings.migration_database_url, future=True)
+    sync_catalog_to_db(migrator_engine, seed_dir=SEED_DIR, verify_postgres=False)
+
+    tid = uuid.uuid4()
+    slug = f"idem-{tid.hex[:8]}"
+    try:
+        uid = _seed_student(migrator_engine, tenant_id=tid, slug=slug, email="stu@idem.edu")
+        app = create_app(settings=settings)
+        with TestClient(app, base_url="https://testserver") as client:
+            tok = client.post(
+                "/api/v1/auth/login",
+                json={"tenant_slug": slug, "email": "stu@idem.edu", "password": "StrongTestPass123!"},
+            ).json()["access_token"]
+            hdr = {"Authorization": f"Bearer {tok}"}
+            assert client.post("/api/v1/student/consent", headers=hdr, json={"purpose": "core_analytics", "granted": True}).status_code == 201
+
+            # 1. Initial plan creates 1 daily_plan_generated audit row
+            p1 = client.get("/api/v1/student/plan/today", headers=hdr).json()
+            item0_id = p1["items"][0]["item_id"]
+
+            # 2. Double-clicking Mark Done -> second call returns already_completed=True, identical timestamp, 1 audit row
+            d1 = client.post(f"/api/v1/student/plan/items/{item0_id}/complete", headers=hdr).json()
+            d2 = client.post(f"/api/v1/student/plan/items/{item0_id}/complete", headers=hdr).json()
+            assert d1["completed_at"] == d2["completed_at"]
+            assert d1["already_completed"] is False
+            assert d2["already_completed"] is True
+
+            # 3. Double-clicking Recompute Plan (when inputs unchanged) returns same plan_id & no extra audit row
+            r1 = client.post("/api/v1/student/plan/recompute", headers=hdr)
+            r2 = client.post("/api/v1/student/plan/recompute", headers=hdr)
+            assert r1.status_code == 200 and r2.status_code == 200
+            assert r1.json()["plan_id"] == p1["plan_id"]
+            assert r2.json()["plan_id"] == p1["plan_id"]
+
+            with migrator_engine.connect() as conn:
+                set_tenant_context(conn, tid)
+                done_audits = conn.execute(
+                    text("SELECT count(*) FROM audit_logs WHERE actor_id = :uid AND action = 'daily_plan_item_marked_done'"),
+                    {"uid": str(uid)},
+                ).scalar_one()
+                plan_audits = conn.execute(
+                    text("SELECT count(*) FROM audit_logs WHERE actor_id = :uid AND action = 'daily_plan_generated'"),
+                    {"uid": str(uid)},
+                ).scalar_one()
+                assert int(done_audits) == 1
+                assert int(plan_audits) == 1
+
+            # 4. Rate limit on recompute (already used 2 of 5 in 60s) -> 3 more allowed, 6th returns 429 + Retry-After
+            for _ in range(3):
+                assert client.post("/api/v1/student/plan/recompute", headers=hdr).status_code == 200
+            limited = client.post("/api/v1/student/plan/recompute", headers=hdr)
+            assert limited.status_code == 429
+            assert int(limited.headers["Retry-After"]) >= 1
+            assert limited.json()["error"]["code"] == "RATE_LIMIT_EXCEEDED"
+    finally:
+        _cleanup_tenant(migrator_engine, tid)
         migrator_engine.dispose()

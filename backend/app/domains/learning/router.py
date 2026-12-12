@@ -272,9 +272,24 @@ def student_plan_today(
 
 @student_router.post("/plan/recompute")
 def student_plan_recompute(
+    request: Request,
     principal: AuthenticatedPrincipal = Depends(require_required_consents),
     settings: Settings = Depends(get_app_settings),
 ) -> dict[str, object]:
+    decision = request.app.state.rate_limiter.check_and_consume(
+        f"plan_recompute:{principal.tenant_id}:{principal.user_id}",
+        limit=5,
+        window_seconds=60,
+    )
+    if not decision.allowed:
+        raise _err(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            "RATE_LIMIT_EXCEEDED",
+            "Too many plan recompute requests. Please wait before trying again.",
+            request,
+            headers={"Retry-After": str(decision.retry_after_seconds)},
+            extra={"retry_after_seconds": decision.retry_after_seconds},
+        )
     engine = get_runtime_engine(settings.database_url)
     with engine.begin() as conn:
         return generate_or_get_daily_plan(
