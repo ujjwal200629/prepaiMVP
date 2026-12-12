@@ -455,10 +455,11 @@ def generate_or_get_daily_plan(
     ).mappings().first()
 
     stale_draft_in_prod = bool(existing and existing["content_mode"] == "DRAFT" and policy.content_mode == "APPROVED")
-    if existing and not force_recompute and not stale_draft_in_prod:
+    budget_changed = bool(existing and int(existing["budget_mins"]) != budget)
+    if existing and not force_recompute and not stale_draft_in_prod and not budget_changed:
         return _load_plan_by_id(conn, plan_row=existing, draft_banner=policy.draft_content_banner)
 
-    if existing and (force_recompute or stale_draft_in_prod):
+    if existing and (force_recompute or stale_draft_in_prod or budget_changed):
         conn.execute(
             text("UPDATE daily_plans SET status = 'superseded' WHERE id = :pid"),
             {"pid": str(existing["id"])},
@@ -480,17 +481,15 @@ def generate_or_get_daily_plan(
         est_mins = int(chosen_res["duration_mins"]) if chosen_res else min(15, int(gap["estimated_mins"]))
         item_type = "curated_lesson" if chosen_res else "foundation_review"
 
-        if selected and (total_mins + est_mins) > budget:
-            # Try a shorter resource for this skill if available before skipping
+        if (total_mins + est_mins) > budget:
             shorter = next((r for r in resources if total_mins + int(r["duration_mins"]) <= budget), None)
             if shorter:
                 chosen_res = shorter
                 est_mins = int(shorter["duration_mins"])
-            else:
+            elif selected:
                 continue
-
-        if not selected and est_mins > budget:
-            est_mins = budget
+            else:
+                est_mins = budget
 
         selected.append(
             {
@@ -566,3 +565,47 @@ def generate_or_get_daily_plan(
         metadata={"item_count": len(selected), "total_planned_mins": total_mins, "recomputed": force_recompute},
     )
     return _load_plan_by_id(conn, plan_row=plan_row, draft_banner=policy.draft_content_banner)
+
+
+def mark_plan_item_done(
+    conn: Connection,
+    *,
+    tenant_id: uuid.UUID,
+    student_id: uuid.UUID,
+    item_id: uuid.UUID,
+) -> dict[str, Any]:
+    """Record daily task completion timestamp without promoting Stage 0 skills to Stage 2."""
+    set_tenant_context(conn, tenant_id)
+    now = datetime.now(timezone.utc)
+    row = conn.execute(
+        text(
+            """
+            UPDATE daily_plan_items
+            SET completed_at = COALESCE(completed_at, :now)
+            WHERE id = :iid AND student_id = :uid
+            RETURNING id, plan_id, skill_id, completed_at
+            """
+        ),
+        {"iid": str(item_id), "uid": str(student_id), "now": now},
+    ).mappings().first()
+    if not row:
+        raise LookupError("Daily plan item not found.")
+
+    _insert_audit_log(
+        conn,
+        tenant_id=tenant_id,
+        actor_id=student_id,
+        actor_role="student",
+        action="daily_plan_item_marked_done",
+        reason="task_checklist_completion",
+        target_type="daily_plan_item",
+        target_id=item_id,
+        metadata={"skill_id": str(row["skill_id"]), "stage2_promoted": False},
+    )
+    return {
+        "item_id": str(row["id"]),
+        "plan_id": str(row["plan_id"]),
+        "skill_id": str(row["skill_id"]),
+        "completed_at": row["completed_at"].isoformat(),
+        "stage2_promoted": False,
+    }

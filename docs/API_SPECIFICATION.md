@@ -58,7 +58,8 @@
 | `PATCH /api/v1/student/diagnostic/{attempt_id}/save` | `student` | Saves partial answers in-progress without grading |
 | `POST /api/v1/student/diagnostic/{attempt_id}/submit` | `student` | Deterministic grader -> stores provisional pillar bands & qualifying `>=3`-item skill signals (`DRAFT` gated in prod) |
 | `GET /api/v1/student/roadmap` | `student` | Topological Data Analyst skill DAG (`48` skills in dev/demo; `APPROVED` only in prod) with Stage `0..4` (`not_tested` = Stage 0, `confidence=null`) and `stage2_method` |
-| `GET/POST /api/v1/student/plan/today` & `/plan/recompute` | `student` | Deterministic `<= 4`-item daily plan fitting budget with human-readable `reason_text` (supersedes stale cached `DRAFT` plans in production) |
+| `GET/POST /api/v1/student/plan/today` & `/plan/recompute` | `student` | Deterministic `<= 4`-item daily plan fitting budget with human-readable `reason_text` (auto-recomputes on budget change & supersedes cached `DRAFT` plans in production) |
+| `POST /api/v1/student/plan/items/{item_id}/complete` | `student` | Marks daily plan task `completed_at` without promoting skill evidence stage (Stage 2 requires check item pass) |
 | `GET /api/v1/student/skills/{skill_id}/check-item` | `student` | Serves one randomized item from separate `skill_check_items` bank (hides answer/explanation; returns `attempts_remaining`; returns HTTP `409 LEARNING_CHECK_COOLDOWN_ACTIVE` if retry cooldown active) |
 | `POST /api/v1/student/skills/{skill_id}/complete-learning` | `student` | Promotes skill to Stage 2 (`learning_completed`, `stage2_method='check_passed'`) using `check_item_id` from `skill_check_items` (rejects diagnostic questions with `400 INVALID_LEARNING_CHECK`; enforces `3`-attempt limit + `15m` retry cooldown via HTTP `409`) |
 | `POST/GET /api/v1/university/departments` | `university_admin` (write) / `university_*` (read) | Admin-controlled department list inside tenant |

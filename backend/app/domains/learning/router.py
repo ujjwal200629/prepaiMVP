@@ -42,6 +42,7 @@ from app.domains.learning.planner import (
     compute_student_roadmap_and_gaps,
     generate_or_get_daily_plan,
     get_or_create_student_profile,
+    mark_plan_item_done,
     update_student_goal_profile,
 )
 
@@ -283,6 +284,26 @@ def student_plan_recompute(
             student_id=principal.user_id,
             force_recompute=True,
         )
+
+
+@student_router.post("/plan/items/{item_id}/complete")
+def student_mark_plan_item_done(
+    item_id: uuid.UUID,
+    request: Request,
+    principal: AuthenticatedPrincipal = Depends(require_required_consents),
+    settings: Settings = Depends(get_app_settings),
+) -> dict[str, object]:
+    engine = get_runtime_engine(settings.database_url)
+    with engine.begin() as conn:
+        try:
+            return mark_plan_item_done(
+                conn,
+                tenant_id=principal.tenant_id,
+                student_id=principal.user_id,
+                item_id=item_id,
+            )
+        except LookupError as exc:
+            raise _err(status.HTTP_404_NOT_FOUND, "PLAN_ITEM_NOT_FOUND", str(exc), request) from exc
 
 
 @student_router.get("/skills/{skill_id}/check-item")
