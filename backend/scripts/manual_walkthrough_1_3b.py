@@ -186,6 +186,11 @@ def main() -> None:
     args = parser.parse_args()
 
     settings = get_settings()
+    if settings.app_env != "development":
+        raise SystemExit(
+            f"Refusing manual walkthrough: APP_ENV must equal 'development' (got {settings.app_env!r})."
+        )
+
     if args.base_url:
         if not args.tenant_slug or not args.domain:
             raise SystemExit("--tenant-slug and --domain are required with --base-url")
@@ -205,8 +210,7 @@ def main() -> None:
     email_logger = logging.getLogger("prepai.email")
     email_logger.addHandler(handler)
 
-    dev_settings = settings.model_copy(update={"app_env": "development", "cookie_secure": False})
-    app = create_app(settings=dev_settings)
+    app = create_app(settings=settings)
     config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning")
     server = uvicorn.Server(config)
     thread = threading.Thread(target=server.run, daemon=True)

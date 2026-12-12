@@ -10,7 +10,7 @@
 ### Tooling (All Zero-Cost OSS — `[VERIFY]` versions at install)
 - **Backend Unit & Integration:** `pytest`, `pytest-asyncio`, `httpx` (`TestClient` / `AsyncClient`).
 - **Frontend Unit & Component:** `Vitest` + React Testing Library.
-- **End-to-End Browser:** `Playwright` (headless Chromium against running local FastAPI + Next.js + seeded PostgreSQL 16).
+- **End-to-End Browser:** `Playwright` (headless Chromium stored on `D:\caches\ms-playwright` via `PLAYWRIGHT_BROWSERS_PATH` running against local FastAPI + Next.js + PostgreSQL 16).
 - **CI:** GitHub Actions (free tier for public repos / limited free minutes on private repos `[VERIFY]`).
 
 ### Mandatory Test Categories by Phase
@@ -25,7 +25,7 @@
 | **Consent & Retention Tests** | Voice consent enforcement; expired OTP/audio retention purge deletes raw files | **Phase 4** |
 | **Opportunity Verification & Expiry Tests** | Unverified listings hidden; expired deadlines auto-archived; eligibility gap math exact | **Phase 5** |
 
-> **Low-RAM Execution Discipline (~7.42 GB usable RAM):** Never run `next dev`, PostgreSQL, Ollama, and heavy Playwright/Vitest/pytest suites simultaneously. Run backend `pytest`, frontend `Vitest`, and `next build` sequentially, stopping background servers afterward.
+> **Low-RAM Execution Discipline (~7.42 GB usable RAM):** Never run `next dev`, PostgreSQL, Ollama, and heavy Playwright/Vitest/pytest suites simultaneously. Run backend `pytest`, frontend `Vitest`, `next build`, and standalone `Playwright` E2E (`PLAYWRIGHT_BROWSERS_PATH=D:\caches\ms-playwright`) sequentially, stopping background servers afterward.
 
 ---
 

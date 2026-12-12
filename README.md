@@ -59,8 +59,8 @@ To prevent documentation drift for a solo founder while keeping core technical s
 ### Steps Completed (Non-Admin, User Scope)
 1. **Git Initialization:** `git init -b main` in `d:\prepaiMVP` + `.gitignore` covering `node_modules/`, `.venv/`, `.env`, model weights, data dumps, and recordings.
 2. **Cache & Model Relocation to `D:`:**
-   - Created `D:\caches\{pip,npm,huggingface,torch,uv,downloads}`, `D:\ollama-models`, `D:\Ollama`.
-   - Set User env vars: `OLLAMA_MODELS=D:\ollama-models`, `PIP_CACHE_DIR=D:\caches\pip`, `npm_config_cache=D:\caches\npm`, `HF_HOME=D:\caches\huggingface`, `TORCH_HOME=D:\caches\torch`, `UV_CACHE_DIR=D:\caches\uv`, and configured `npm config set cache D:\caches\npm`.
+   - Created `D:\caches\{pip,npm,huggingface,torch,uv,downloads,ms-playwright}`, `D:\ollama-models`, `D:\Ollama`.
+   - Set User env vars / test settings: `OLLAMA_MODELS=D:\ollama-models`, `PIP_CACHE_DIR=D:\caches\pip`, `npm_config_cache=D:\caches\npm`, `PLAYWRIGHT_BROWSERS_PATH=D:\caches\ms-playwright`, `HF_HOME=D:\caches\huggingface`, `TORCH_HOME=D:\caches\torch`, `UV_CACHE_DIR=D:\caches\uv`, and configured `npm config set cache D:\caches\npm`.
 3. **PostgreSQL 16 `PATH`:** Added `C:\Program Files\PostgreSQL\16\bin` to User `PATH`.
 4. **Python 3.11.9 Virtualenv:** Created `d:\prepaiMVP\.venv` using Python `3.11.9`.
 5. **Ollama (`v0.40.21`, MIT License):** Installer downloaded & SHA256-verified (`613C3D713A2B2E40A24782A96A36748260E147C847D7BE2D38A1666752DB5CD2`), installed to `D:\Ollama` with `OLLAMA_MODELS=D:\ollama-models`.
@@ -93,6 +93,6 @@ Set-Service postgresql-x64-18 -StartupType Disabled
 
 ---
 
-## 4. Next Step
+## 4. Current Status & Next Step
 
-Review the documentation in `/docs` (especially [docs/ROADMAP_AND_BACKLOG.md](./docs/ROADMAP_AND_BACKLOG.md)). **No application code will be written until you approve Phase 1.**
+Phase 1 Slices 1.1 through 1.4 are implemented and tested locally (including `D:\caches\ms-playwright` standalone E2E flow). Next step: founder review of the proposed thin Phase 2 slice (no LLM yet) in [docs/ROADMAP_AND_BACKLOG.md](./docs/ROADMAP_AND_BACKLOG.md) before writing Phase 2 code.

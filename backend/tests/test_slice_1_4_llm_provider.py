@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import uuid
 
 import pytest
@@ -14,7 +15,9 @@ from app.db.session import set_tenant_context
 from app.domains.ai.mock_provider import MockProvider
 from app.domains.ai.provider import HostedProvider, HostedProviderDisabledError, LLMProvider
 from app.domains.ai.usage import InMemoryUsageRecorder, complete_with_usage
+from app.domains.auth.email_sender import ConsoleEmailSender
 from app.main import create_app
+import scripts.manual_walkthrough_1_3b as walkthrough_mod
 from scripts.seed_demo_tenants import seed_demo_tenants
 
 
@@ -185,3 +188,24 @@ def test_seed_demo_tenants_is_idempotent() -> None:
                     conn.execute(text(f"DELETE FROM {tbl} WHERE tenant_id = :tid"), {"tid": str(tid)})
                 conn.execute(text("DELETE FROM tenants WHERE id = :id"), {"id": str(tid)})
         migrator_engine.dispose()
+
+
+def test_walkthrough_and_console_otp_strictly_require_development(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """manual_walkthrough_1_3b refuses non-development APP_ENV and ConsoleEmailSender suppresses raw secrets outside development."""
+    settings = get_settings()
+    sender = ConsoleEmailSender()
+    caplog.set_level(logging.INFO)
+    for non_dev in ("test", "production"):
+        caplog.clear()
+        sender.send_otp(to_email="u@uni.edu", otp_code="987654", tenant_slug="t1", app_env=non_dev)
+        sender.send_invite(to_email="u@uni.edu", invite_token="secret-invite-tok-99", tenant_slug="t1", role="student", app_env=non_dev)
+        assert "987654" not in caplog.text
+        assert "secret-invite-tok-99" not in caplog.text
+
+        monkeypatch.setattr(walkthrough_mod, "get_settings", lambda env=non_dev: settings.model_copy(update={"app_env": env}))
+        monkeypatch.setattr("sys.argv", ["manual_walkthrough_1_3b.py"])
+        with pytest.raises(SystemExit):
+            walkthrough_mod.main()
