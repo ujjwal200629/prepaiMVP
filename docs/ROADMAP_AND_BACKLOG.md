@@ -39,7 +39,7 @@ Original baseline assumed general part-time (~15–20 hrs/wk = 30–45 weeks). A
 
 ## 3. Phase 1 Implementation Backlog (Approved Trim — Tests First Per Slice)
 
-*Goal: Build and verify Phase 1 in small, independently testable slices (~5–8 weeks at 6 hrs/wk). Write tests before implementation for every slice, commit after each slice, and keep memory usage sequential on ~7.42 GB RAM.*
+*Goal: Build and verify Phase 1 in small, independently testable slices (~5–8 weeks at 6 hrs/wk). Write tests before implementation for every slice, commit after each slice, and keep memory usage sequential on ~7.42 GB RAM. Note: With AI coding assistance, code-generation build speed is no longer the bottleneck; human-paced estimates reflect founder architecture review, security/legal verification, manual QA, and pilot coordination rather than raw AI typing time.*
 
 1. **Slice 1.1 — Project Bootstrap, Dual DB Roles & Fail-Closed RLS Proof**
    - Reuse root Python 3.11.9 `.venv` (`d:\prepaiMVP\.venv`) + FastAPI skeleton + Next.js App Router + Tailwind minimal shell in `frontend/`.
@@ -50,17 +50,17 @@ Original baseline assumed general part-time (~15–20 hrs/wk = 30–45 weeks). A
    - Add `prepai_platform` (`NOSUPERUSER NOBYPASSRLS`, read-only `SELECT` policies on tenant tables + `INSERT` on `audit_logs`) alongside `prepai_migrator` and `prepai_app`.
    - Alembic migration `0002_slice_1_2_core_auth_audit`: `users` (`$argon2id$` DB check + per-tenant `lower(email)` soft-delete unique index), `memberships` (single source of truth for roles; `prepai_app` blocked from `role='super_admin'`), append-only `consent_records` (`SELECT, INSERT`), append-only `audit_logs` (`SELECT, INSERT`; platform reads carry `target_tenant_id`).
    - Migrator-only `scripts/bootstrap_super_admin.py`, `pwdlib[argon2]` Argon2id-only helper, pooled context-isolation tests, and generic login error stubs.
-3. **Slice 1.3a — Core HTTP Auth, Sessions, OTP, JWT & RBAC (*Completed*; ~10 min AI execution vs 10–14 hrs human-paced estimate)**
+3. **Slice 1.3a — Core HTTP Auth, Sessions, OTP, JWT & RBAC (*Completed*; est. ~10–14 hrs human-paced @ 6 hrs/wk)**
    - Migration `0004`: `tenants.allowed_domains`, `refresh_sessions`, `email_otps`, `SECURITY DEFINER` meta-test across all `public` functions.
    - `POST /api/v1/auth/register` (allowlisted-domain self-signup, best-effort equalized timing + non-durable `BackgroundTasks` `ConsoleEmailSender` flagged `SIMULATED`, moving to outbox/worker in Phase 2), `/verify-otp`, `/login` (with `iss`/`aud`/`jti` JWT claims, production `super_admin` MFA gate flag, stricter platform rate limit), `/refresh` (single-use 10s grace window + family reuse revocation), `/logout`, RBAC dependencies, HTTP log redaction, and rate-limited `audit_logs` + `prepai.security`.
-4. **Slice 1.3b — CSRF, Rate Limiting, Invites & Consent API (Recalibrated: ~1–2 hrs AI-assisted build + review / ~1 week @ 6 hrs/wk)**
+4. **Slice 1.3b — CSRF, Rate Limiting, Invites & Consent API (*Completed*; est. ~8–12 hrs human-paced @ 6 hrs/wk)**
    - Cookie-endpoint CSRF protection (`/auth/refresh`, `/auth/logout` requiring strict `Origin` + signed double-submit `X-CSRF-Token`), `RateLimiter` interface (`InMemoryRateLimiter` w/ backoff, `TRUST_PROXY_HEADERS=false`), hashed `>=128-bit` email-bound `invites` (never `super_admin`), append-only `consent_records` API (storing `policy_version` + `policy_text_sha256`), and onboarding consent gate (`403 CONSENT_REQUIRED`). *(DPDP export/delete endpoints deferred to Phase 6; API bound to `127.0.0.1`.)*
-5. **Slice 1.4 — `LLMProvider` (`MockProvider`) & Minimal `SIMULATED` Portal Shells**
-   - Implement `LLMProvider` interface + `MockProvider` + disabled `HostedProvider` stub (no background worker/outbox required yet).
-   - Seed 2 synthetic universities (`Tenant A`, `Tenant B`) and build minimal labelled `SIMULATED` shells for Student, University, and Super Admin portals + `/login`, `/register`, `/verify-otp`, `/student/consent`.
+5. **Slice 1.4 — `LLMProvider` (`MockProvider`) & Minimal `SIMULATED` Portal Shells (*Completed*; est. ~6–10 hrs human-paced @ 6 hrs/wk)**
+   - Implement `LLMProvider` interface + `MockProvider` + disabled `HostedProvider` stub + bounded `InMemoryUsageRecorder` (no Ollama, background worker/outbox, pgvector, or mentor yet).
+   - Seed script for 2 synthetic universities (`alpha-uni`, `beta-uni`) and wired UI screens for `/login`, `/register`, `/verify-otp`, `/student/consent` (memory-only JWT, CSRF token flow, silent refresh) plus minimal `SIMULATED` shells for `/student/dashboard`, `/university/dashboard`, and `/admin/tenants`.
 6. **Slice 1.5 — Phase 1 Verification Gate**
-   - Run full `pytest` (auth rotation, grace window, CSRF, rate-limit, OTP lockout, RBAC matrix, **cross-tenant & fail-closed RLS as `prepai_app`**, migration up/down), `Vitest`, and sequential `Playwright` walkthrough across all 3 portals.
+   - Run full `pytest` (auth rotation, grace window, CSRF, rate-limit, OTP lockout, RBAC matrix, **cross-tenant & fail-closed RLS as `prepai_app`**, migration up/down), `Vitest`, and sequential `Playwright` walkthrough across all 3 portals (run alone when RAM allows after founder confirmation).
 7. **Pre-Pilot Mandatory Backlog (Before Real Student / University Pilot):**
    - **TOTP MFA** mandatory for `super_admin` and `university_admin`.
    - **Self-service password reset** flow (hashed single-use token + OTP + session family revocation).
-   - **Legal review** of `tenant_visibility` consent wording and DPDP basis.
+   - **Legal review (HIGH PRIORITY)** of `tenant_visibility` consent wording and DPDP legal basis.

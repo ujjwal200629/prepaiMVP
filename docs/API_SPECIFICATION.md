@@ -31,15 +31,20 @@
 | Method & Path | Role | Purpose |
 | :--- | :--- | :--- |
 | `GET /api/v1/health` | Public | Minimal `{"status": "ok"}` outside `development`; diagnostics (`db_role`, deferred flags) in `development` only |
-| `POST /api/v1/auth/register` | Public | Invite/domain-gated registration + Argon2id hash + sends email OTP (rate-limited) |
+| `GET /api/v1/auth/csrf` | Public | Issues signed `prepai_csrf` double-submit token cookie & JSON value |
+| `POST /api/v1/auth/register` | Public | Allowlist-gated signup + Argon2id hash + console OTP (rate-limited; ~20ms timing gap mitigated by rate limiter) |
 | `POST /api/v1/auth/verify-otp` | Public | Verifies 6-digit DB-backed OTP (max attempts + expiry + rate-limited) |
-| `POST /api/v1/auth/login` | Public | Rate-limited login; issues access JWT + sets `HttpOnly`, `SameSite=Lax` refresh cookie + CSRF cookie |
-| `POST /api/v1/auth/refresh` | Auth | CSRF + Origin-checked refresh token rotation; rejects reused revoked tokens |
-| `POST /api/v1/auth/logout` | Auth | CSRF-checked refresh token revocation |
-| `GET/POST /api/v1/student/consent` | `student` | View & record DPDP purpose-specific consents |
-| `GET/PUT /api/v1/student/profile` | `student` | Onboarding profile, Data Analyst goal, daily time budget |
+| `POST /api/v1/auth/accept-invite` | Public | Redeems email-bound single-use invite token + dispatches email OTP |
+| `POST /api/v1/auth/login` | Public | Rate-limited login; issues memory-only access JWT (`iss`/`aud`/`jti`) + `HttpOnly`, `SameSite=Lax` refresh + CSRF cookies |
+| `POST /api/v1/auth/refresh` | Auth | Strict `Origin` + CSRF-checked refresh token rotation (10s single-use grace + reuse revocation) |
+| `POST /api/v1/auth/logout` | Auth | Strict `Origin` + CSRF-checked refresh token revocation |
+| `GET /api/v1/auth/me` | Auth | Returns active verified principal metadata (`user_id`, `tenant_id`, `role`, `email`, `full_name`) |
+| `GET/POST /api/v1/student/consent` | `student` | View & record append-only DPDP consents (`core_analytics` required; `tenant_visibility` optional) |
+| `GET /api/v1/student/dashboard` | `student` | Consent-gated (`403 CONSENT_REQUIRED`) minimal `SIMULATED` Student Portal shell |
+| `GET/POST /api/v1/admin/invites` | `university_admin` | Create & list tenant-scoped email-bound hashed invites (never `super_admin`) |
 | `GET /api/v1/university/overview` | `university_*` | Minimal `SIMULATED`-labelled University Portal shell overview (expanded in Phase 6) |
-| `POST/GET /api/v1/admin/tenants` | `super_admin` | Create & inspect tenants + seat limits (with `SIMULATED` shell KPIs) |
+| `GET /api/v1/admin/tenants` | `super_admin` | Audited `prepai_platform` tenant listing + `SIMULATED` ops shell summary |
+| `GET /api/v1/ai/provider-status` | Auth | Reports active `LLMProvider` (`mock`, `simulated=true`) and tenant usage stub summary |
 
 *(Note: `GET /api/v1/student/export` and `POST /api/v1/student/delete-request` are deferred to Phase 6; schema columns `deleted_at` and `retention_until` are created in Phase 1.)*
 

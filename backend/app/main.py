@@ -13,6 +13,10 @@ from app.core.middleware import RequestContextAndSecurityMiddleware
 from app.core.rate_limit import InMemoryRateLimiter
 from app.db.platform import enter_platform_admin_context, get_platform_engine
 from app.db.session import check_db_health
+from app.domains.ai.mock_provider import MockProvider
+from app.domains.ai.provider import LLMProvider
+from app.domains.ai.router import router as ai_router
+from app.domains.ai.usage import InMemoryUsageRecorder
 from app.domains.auth.dependencies import AuthenticatedPrincipal, require_roles
 from app.domains.auth.email_sender import ConsoleEmailSender, EmailSender
 from app.domains.auth.router import invites_router
@@ -25,6 +29,7 @@ from app.domains.consents.router import router as consents_router
 def create_app(
     settings: Settings | None = None,
     email_sender: EmailSender | None = None,
+    llm_provider: LLMProvider | None = None,
 ) -> FastAPI:
     """Construct and configure the PrepAI FastAPI application."""
     active_settings = settings or get_settings()
@@ -33,6 +38,8 @@ def create_app(
     app = FastAPI(title=active_settings.app_name, version="0.1.0")
     app.state.settings = active_settings
     app.state.email_sender = email_sender or ConsoleEmailSender()
+    app.state.llm_provider = llm_provider or MockProvider()
+    app.state.llm_usage_recorder = InMemoryUsageRecorder()
     app.state.rate_limiter = InMemoryRateLimiter()
     app.state.audit_throttle = AuditWriteThrottle(
         max_events=active_settings.audit_failed_login_max_per_window,
@@ -78,6 +85,7 @@ def create_app(
     app.include_router(auth_router)
     app.include_router(invites_router)
     app.include_router(consents_router)
+    app.include_router(ai_router)
 
     @app.get("/api/v1/health")
     def health(request: Request) -> JSONResponse:

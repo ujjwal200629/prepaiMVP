@@ -276,3 +276,28 @@ def test_rate_limiter_per_ip_per_account_backoff_and_xff_spoof_ignored() -> None
                 conn.execute(text("DELETE FROM memberships WHERE user_id = :uid"), {"uid": str(sa_uid)})
                 conn.execute(text("DELETE FROM users WHERE id = :uid"), {"uid": str(sa_uid)})
         migrator_engine.dispose()
+
+
+def test_in_memory_rate_limiter_enforces_max_keys_and_lru_eviction() -> None:
+    """InMemoryRateLimiter bounds tracked keys and streaks to max_keys via LRU eviction."""
+    from app.core.rate_limit import InMemoryRateLimiter
+
+    limiter = InMemoryRateLimiter(max_keys=3)
+    assert limiter.check_and_consume("k1", limit=2, window_seconds=60).allowed is True
+    assert limiter.check_and_consume("k2", limit=1, window_seconds=60).allowed is True
+    assert limiter.check_and_consume("k2", limit=1, window_seconds=60).allowed is False  # populates streak
+    assert limiter.check_and_consume("k3", limit=2, window_seconds=60).allowed is True
+    # Touch k1 so k2 becomes least-recently-used before adding k4
+    assert limiter.check_and_consume("k1", limit=2, window_seconds=60).allowed is True
+    assert limiter.check_and_consume("k4", limit=2, window_seconds=60).allowed is True
+
+    assert len(limiter._hits) == 3
+    assert "k2" not in limiter._hits
+    assert "k2" not in limiter._excess_streaks
+    assert "k1" in limiter._hits
+
+    for i in range(10):
+        limiter.check_and_consume(f"overflow-{i}", limit=1, window_seconds=60)
+        limiter.check_and_consume(f"overflow-{i}", limit=1, window_seconds=60)
+    assert len(limiter._hits) <= 3
+    assert len(limiter._excess_streaks) <= 3

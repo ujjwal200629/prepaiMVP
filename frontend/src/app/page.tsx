@@ -1,6 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
+import { getApiBaseUrl } from "@/lib/auth-client";
 
 interface HealthStatus {
   status: string;
@@ -15,7 +17,7 @@ export default function HomePage() {
   const [apiState, setApiState] = useState<"checking" | "online" | "offline">("checking");
 
   useEffect(() => {
-    const baseUrl = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000";
+    const baseUrl = getApiBaseUrl();
     let active = true;
 
     fetch(`${baseUrl}/api/v1/health`)
@@ -41,18 +43,21 @@ export default function HomePage() {
   const portals = [
     {
       name: "Student Portal",
-      description: "25-minute daily roadmap, skill evidence badges, SQL practice, and Career Passport.",
-      phase: "Shell (Slice 1.4)",
+      href: "/student/dashboard",
+      description: "25-minute daily roadmap, consent controls, skill evidence badges, and SQL practice.",
+      phase: "SIMULATED Shell (Slice 1.4)",
     },
     {
       name: "University Portal",
+      href: "/university/dashboard",
       description: "Tenant-scoped readiness distribution, at-risk detection, and cohort analytics.",
-      phase: "Shell (Slice 1.4)",
+      phase: "SIMULATED Shell (Slice 1.4)",
     },
     {
       name: "Super Admin Portal",
+      href: "/admin/tenants",
       description: "Tenant onboarding, curated notes & question review, and AI budget guardrails.",
-      phase: "Shell (Slice 1.4)",
+      phase: "SIMULATED Shell (Slice 1.4)",
     },
   ];
 
@@ -71,23 +76,53 @@ export default function HomePage() {
           </p>
         </div>
 
-        <div className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs text-slate-700 shadow-xs">
-          API Status:{" "}
-          <span className="font-semibold text-slate-900">
-            {apiState === "online" && health
-              ? `${health.status.toUpperCase()}${health.db_role ? ` (${health.db_role})` : ""}`
-              : apiState === "checking"
-                ? "Checking..."
-                : "Offline (start FastAPI on :8000)"}
-          </span>
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs text-slate-700 shadow-xs">
+            API Status:{" "}
+            <span className="font-semibold text-slate-900">
+              {apiState === "online" && health
+                ? `${health.status.toUpperCase()}${health.db_role ? ` (${health.db_role})` : ""}`
+                : apiState === "checking"
+                  ? "Checking..."
+                  : "Offline (start FastAPI on 127.0.0.1:8000)"}
+            </span>
+          </div>
+          <Link
+            href="/login"
+            className="rounded-lg bg-blue-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-800"
+          >
+            Sign in
+          </Link>
+          <Link
+            href="/register"
+            className="rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            Register
+          </Link>
         </div>
       </header>
 
+      <section aria-label="Onboarding links" className="mb-6 flex flex-wrap gap-3 text-xs">
+        <Link href="/login" className="rounded-md bg-white px-3 py-1.5 font-medium text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50">
+          Login
+        </Link>
+        <Link href="/register" className="rounded-md bg-white px-3 py-1.5 font-medium text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50">
+          Student Register
+        </Link>
+        <Link href="/verify-otp" className="rounded-md bg-white px-3 py-1.5 font-medium text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50">
+          Verify Email OTP
+        </Link>
+        <Link href="/student/consent" className="rounded-md bg-white px-3 py-1.5 font-medium text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50">
+          Consent Settings
+        </Link>
+      </section>
+
       <section aria-label="Portals" className="grid gap-4 md:grid-cols-3">
         {portals.map((portal) => (
-          <article
+          <Link
             key={portal.name}
-            className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-5 shadow-xs"
+            href={portal.href}
+            className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-5 shadow-xs transition hover:border-blue-300"
           >
             <div>
               <div className="flex items-center justify-between gap-2">
@@ -98,8 +133,8 @@ export default function HomePage() {
               </div>
               <p className="mt-2 text-sm text-slate-600">{portal.description}</p>
             </div>
-            <p className="mt-4 text-xs font-medium text-blue-700">{portal.phase}</p>
-          </article>
+            <p className="mt-4 text-xs font-medium text-blue-700">{portal.phase} →</p>
+          </Link>
         ))}
       </section>
     </main>

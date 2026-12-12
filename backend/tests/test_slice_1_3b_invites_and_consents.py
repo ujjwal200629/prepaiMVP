@@ -164,6 +164,13 @@ def test_invites_hashed_email_bound_single_use_expiry_never_super_admin_and_requ
             # Tenant 2 admin cannot view Tenant 1 invites
             assert client.get("/api/v1/admin/invites", headers={"Authorization": f"Bearer {tpo2_jwt}"}).json()["invites"] == []
 
+            # Verify Tenant 2 rejected attempt left Tenant 1 invite unaccepted and Tenant 2 created zero users
+            with migrator_engine.connect() as conn:
+                set_tenant_context(conn, t1)
+                assert conn.execute(text("SELECT accepted_at FROM invites WHERE lower(email) = 'staff@external.com'")).scalar_one() is None
+                set_tenant_context(conn, t2)
+                assert conn.execute(text("SELECT count(*) FROM users WHERE lower(email) = 'staff@external.com'")).scalar_one() == 0
+
             # Valid acceptance creates unverified user + dispatches OTP; login blocked until OTP verified
             acc = client.post(
                 "/api/v1/auth/accept-invite",
@@ -238,34 +245,40 @@ def test_consent_api_append_only_policy_hash_onboarding_gate_and_withdrawal() ->
             assert blocked.status_code == 403
             assert blocked.json()["error"]["code"] == "CONSENT_REQUIRED"
 
-            # 2. Consent screen endpoint accessible
+            # 2. Consent screen endpoint accessible; only core_analytics is required, tenant_visibility is optional
             status_0 = client.get("/api/v1/student/consent", headers=hdr)
             assert status_0.status_code == 200
             policies = status_0.json()["policies"]
-            assert "core_analytics" in policies and "tenant_visibility" in policies
+            assert policies["core_analytics"]["required"] is True
+            assert policies["tenant_visibility"]["required"] is False
 
-            # 3. Grant first required consent -> still missing second
-            g1 = client.post("/api/v1/student/consent", headers=hdr, json={"purpose": "core_analytics", "granted": True})
-            assert g1.status_code == 201
+            # 3. Granting optional tenant_visibility alone leaves dashboard blocked
+            g_opt = client.post("/api/v1/student/consent", headers=hdr, json={"purpose": "tenant_visibility", "granted": True})
+            assert g_opt.status_code == 201
             assert client.get("/api/v1/student/dashboard", headers=hdr).status_code == 403
 
-            # 4. Grant second required consent -> dashboard unlocked
-            g2 = client.post("/api/v1/student/consent", headers=hdr, json={"purpose": "tenant_visibility", "granted": True})
-            assert g2.status_code == 201
+            # 4. Granting required core_analytics unlocks dashboard
+            g1 = client.post("/api/v1/student/consent", headers=hdr, json={"purpose": "core_analytics", "granted": True})
+            assert g1.status_code == 201
             ok_dash = client.get("/api/v1/student/dashboard", headers=hdr)
             assert ok_dash.status_code == 200
             assert ok_dash.json()["simulated"] is True
 
-            # 5. Withdraw tenant_visibility -> appends new row, re-blocks dashboard without deleting user/consents
-            w1 = client.post("/api/v1/student/consent", headers=hdr, json={"purpose": "tenant_visibility", "granted": False})
-            assert w1.status_code == 201
+            # 5. Withdrawing optional tenant_visibility keeps dashboard unlocked
+            w_opt = client.post("/api/v1/student/consent", headers=hdr, json={"purpose": "tenant_visibility", "granted": False})
+            assert w_opt.status_code == 201
+            assert client.get("/api/v1/student/dashboard", headers=hdr).status_code == 200
+
+            # 6. Withdrawing required core_analytics appends a new row and re-blocks dashboard without deleting history
+            w_req = client.post("/api/v1/student/consent", headers=hdr, json={"purpose": "core_analytics", "granted": False})
+            assert w_req.status_code == 201
             reblocked = client.get("/api/v1/student/dashboard", headers=hdr)
             assert reblocked.status_code == 403
             assert reblocked.json()["error"]["code"] == "CONSENT_REQUIRED"
 
             # Verify append-only history and exact SHA-256 policy hash stored
             hist = client.get("/api/v1/student/consent", headers=hdr).json()["history"]
-            assert len(hist) == 3
+            assert len(hist) == 4
             expected_tv_hash = hashlib.sha256(policies["tenant_visibility"]["text"].encode("utf-8")).hexdigest()
             assert all(
                 row["policy_text_sha256"] == expected_tv_hash

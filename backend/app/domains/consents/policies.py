@@ -29,12 +29,12 @@ _RAW_POLICIES: tuple[tuple[str, bool, str, str], ...] = (
     ),
     (
         "tenant_visibility",
-        True,
+        False,
         "v1.0",
         (
-            "I consent to authorised placement staff and administrators at my enrolled institution "
-            "viewing my readiness indicators and evidence progress. "
-            "Note: DPDP legal basis wording under legal review prior to pilot."
+            "Optional: I consent to authorised placement staff and administrators at my enrolled "
+            "institution viewing my readiness indicators and evidence progress. "
+            "[HIGH-PRIORITY LEGAL REVIEW BEFORE PILOT: confirm DPDP consent vs institutional legal basis.]"
         ),
     ),
 )
