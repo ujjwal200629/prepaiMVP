@@ -1,0 +1,377 @@
+"""FastAPI routes for Phase 2 deterministic student learning and aggregate-only university analytics."""
+
+from __future__ import annotations
+
+import uuid
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from pydantic import BaseModel, Field
+
+from app.core.config import Settings
+from app.db.session import get_runtime_engine
+from app.domains.auth.dependencies import (
+    AuthenticatedPrincipal,
+    get_app_settings,
+    require_roles,
+)
+from app.domains.consents.router import require_required_consents
+from app.domains.learning.analytics import (
+    assign_student_taxonomy,
+    create_batch,
+    create_department,
+    get_university_aggregate_analytics,
+    list_batches,
+    list_departments,
+)
+from app.domains.learning.diagnostic import (
+    AttemptAlreadySubmittedError,
+    AttemptNotFoundError,
+    ContentUnavailableError,
+    RetakeCooldownError,
+    complete_learning_check,
+    get_diagnostic_attempt_view,
+    get_diagnostic_history,
+    save_diagnostic_draft,
+    start_or_resume_diagnostic,
+    submit_diagnostic_attempt,
+)
+from app.domains.learning.planner import (
+    compute_student_roadmap_and_gaps,
+    generate_or_get_daily_plan,
+    get_or_create_student_profile,
+    update_student_goal_profile,
+)
+
+
+student_router = APIRouter(prefix="/api/v1/student", tags=["student-learning"])
+university_router = APIRouter(prefix="/api/v1/university", tags=["university-learning"])
+
+
+class UpdateProfileRequest(BaseModel):
+    """Student goal & daily time budget (controlled dept/batch omitted)."""
+
+    target_track: Literal["data_analyst"] = "data_analyst"
+    daily_minutes_budget: int = Field(ge=15, le=60)
+
+
+class SaveDiagnosticRequest(BaseModel):
+    """Partial answers saved in-progress without grading."""
+
+    answers: dict[str, str] = Field(default_factory=dict)
+
+
+class SubmitDiagnosticRequest(BaseModel):
+    """Final answer map merged with saved draft and graded deterministically."""
+
+    answers: dict[str, str] = Field(default_factory=dict)
+
+
+class CompleteLearningCheckRequest(BaseModel):
+    """Check question verification before promoting skill to Stage 2 learning_completed."""
+
+    question_id: uuid.UUID
+    selected_option_key: str = Field(min_length=1, max_length=16)
+
+
+class CreateDepartmentRequest(BaseModel):
+    code: str = Field(min_length=1, max_length=32)
+    name: str = Field(min_length=1, max_length=160)
+
+
+class CreateBatchRequest(BaseModel):
+    code: str = Field(min_length=1, max_length=32)
+    label: str = Field(min_length=1, max_length=160)
+
+
+class AssignTaxonomyRequest(BaseModel):
+    student_user_id: uuid.UUID
+    department_id: uuid.UUID | None = None
+    batch_id: uuid.UUID | None = None
+
+
+def _err(status_code: int, code: str, message: str, request: Request, headers: dict[str, str] | None = None) -> HTTPException:
+    return HTTPException(
+        status_code=status_code,
+        detail={"error": {"code": code, "message": message, "request_id": getattr(request.state, "request_id", "")}},
+        headers=headers,
+    )
+
+
+@student_router.get("/profile")
+def student_get_profile(
+    principal: AuthenticatedPrincipal = Depends(require_required_consents),
+    settings: Settings = Depends(get_app_settings),
+) -> dict[str, object]:
+    engine = get_runtime_engine(settings.database_url)
+    with engine.begin() as conn:
+        return get_or_create_student_profile(conn, tenant_id=principal.tenant_id, user_id=principal.user_id)
+
+
+@student_router.put("/profile")
+def student_put_profile(
+    payload: UpdateProfileRequest,
+    principal: AuthenticatedPrincipal = Depends(require_required_consents),
+    settings: Settings = Depends(get_app_settings),
+) -> dict[str, object]:
+    engine = get_runtime_engine(settings.database_url)
+    with engine.begin() as conn:
+        return update_student_goal_profile(
+            conn,
+            tenant_id=principal.tenant_id,
+            user_id=principal.user_id,
+            target_track=payload.target_track,
+            daily_minutes_budget=payload.daily_minutes_budget,
+        )
+
+
+@student_router.post("/diagnostic/start")
+def student_start_diagnostic(
+    request: Request,
+    principal: AuthenticatedPrincipal = Depends(require_required_consents),
+    settings: Settings = Depends(get_app_settings),
+) -> dict[str, object]:
+    engine = get_runtime_engine(settings.database_url)
+    with engine.begin() as conn:
+        try:
+            return start_or_resume_diagnostic(
+                conn, settings=settings, tenant_id=principal.tenant_id, student_id=principal.user_id
+            )
+        except RetakeCooldownError as exc:
+            raise _err(
+                status.HTTP_429_TOO_MANY_REQUESTS,
+                exc.code,
+                str(exc),
+                request,
+                headers={"Retry-After": str(exc.retry_after_seconds)},
+            ) from exc
+        except ContentUnavailableError as exc:
+            raise _err(status.HTTP_503_SERVICE_UNAVAILABLE, exc.code, str(exc), request) from exc
+
+
+@student_router.get("/diagnostic/history")
+def student_diagnostic_history(
+    principal: AuthenticatedPrincipal = Depends(require_required_consents),
+    settings: Settings = Depends(get_app_settings),
+) -> dict[str, object]:
+    engine = get_runtime_engine(settings.database_url)
+    with engine.begin() as conn:
+        return {"attempts": get_diagnostic_history(conn, tenant_id=principal.tenant_id, student_id=principal.user_id)}
+
+
+@student_router.get("/diagnostic/{attempt_id}")
+def student_get_diagnostic(
+    attempt_id: uuid.UUID,
+    request: Request,
+    principal: AuthenticatedPrincipal = Depends(require_required_consents),
+    settings: Settings = Depends(get_app_settings),
+) -> dict[str, object]:
+    engine = get_runtime_engine(settings.database_url)
+    with engine.begin() as conn:
+        try:
+            return get_diagnostic_attempt_view(
+                conn, tenant_id=principal.tenant_id, student_id=principal.user_id, attempt_id=attempt_id
+            )
+        except AttemptNotFoundError as exc:
+            raise _err(status.HTTP_404_NOT_FOUND, exc.code, str(exc), request) from exc
+
+
+@student_router.patch("/diagnostic/{attempt_id}/save")
+def student_save_diagnostic(
+    attempt_id: uuid.UUID,
+    payload: SaveDiagnosticRequest,
+    request: Request,
+    principal: AuthenticatedPrincipal = Depends(require_required_consents),
+    settings: Settings = Depends(get_app_settings),
+) -> dict[str, object]:
+    engine = get_runtime_engine(settings.database_url)
+    with engine.begin() as conn:
+        try:
+            return save_diagnostic_draft(
+                conn,
+                tenant_id=principal.tenant_id,
+                student_id=principal.user_id,
+                attempt_id=attempt_id,
+                answers=payload.answers,
+            )
+        except AttemptNotFoundError as exc:
+            raise _err(status.HTTP_404_NOT_FOUND, exc.code, str(exc), request) from exc
+        except AttemptAlreadySubmittedError as exc:
+            raise _err(status.HTTP_409_CONFLICT, exc.code, str(exc), request) from exc
+
+
+@student_router.post("/diagnostic/{attempt_id}/submit")
+def student_submit_diagnostic(
+    attempt_id: uuid.UUID,
+    payload: SubmitDiagnosticRequest,
+    request: Request,
+    principal: AuthenticatedPrincipal = Depends(require_required_consents),
+    settings: Settings = Depends(get_app_settings),
+) -> dict[str, object]:
+    engine = get_runtime_engine(settings.database_url)
+    with engine.begin() as conn:
+        try:
+            return submit_diagnostic_attempt(
+                conn,
+                settings=settings,
+                tenant_id=principal.tenant_id,
+                student_id=principal.user_id,
+                attempt_id=attempt_id,
+                answers=payload.answers,
+            )
+        except AttemptNotFoundError as exc:
+            raise _err(status.HTTP_404_NOT_FOUND, exc.code, str(exc), request) from exc
+        except AttemptAlreadySubmittedError as exc:
+            raise _err(status.HTTP_409_CONFLICT, exc.code, str(exc), request) from exc
+
+
+@student_router.get("/roadmap")
+def student_roadmap(
+    principal: AuthenticatedPrincipal = Depends(require_required_consents),
+    settings: Settings = Depends(get_app_settings),
+) -> dict[str, object]:
+    engine = get_runtime_engine(settings.database_url)
+    with engine.begin() as conn:
+        return compute_student_roadmap_and_gaps(
+            conn, settings=settings, tenant_id=principal.tenant_id, student_id=principal.user_id
+        )
+
+
+@student_router.get("/plan/today")
+def student_plan_today(
+    principal: AuthenticatedPrincipal = Depends(require_required_consents),
+    settings: Settings = Depends(get_app_settings),
+) -> dict[str, object]:
+    engine = get_runtime_engine(settings.database_url)
+    with engine.begin() as conn:
+        return generate_or_get_daily_plan(
+            conn, settings=settings, tenant_id=principal.tenant_id, student_id=principal.user_id
+        )
+
+
+@student_router.post("/plan/recompute")
+def student_plan_recompute(
+    principal: AuthenticatedPrincipal = Depends(require_required_consents),
+    settings: Settings = Depends(get_app_settings),
+) -> dict[str, object]:
+    engine = get_runtime_engine(settings.database_url)
+    with engine.begin() as conn:
+        return generate_or_get_daily_plan(
+            conn,
+            settings=settings,
+            tenant_id=principal.tenant_id,
+            student_id=principal.user_id,
+            force_recompute=True,
+        )
+
+
+@student_router.post("/skills/{skill_id}/complete-learning")
+def student_complete_learning(
+    skill_id: uuid.UUID,
+    payload: CompleteLearningCheckRequest,
+    request: Request,
+    principal: AuthenticatedPrincipal = Depends(require_required_consents),
+    settings: Settings = Depends(get_app_settings),
+) -> dict[str, object]:
+    engine = get_runtime_engine(settings.database_url)
+    with engine.begin() as conn:
+        try:
+            return complete_learning_check(
+                conn,
+                tenant_id=principal.tenant_id,
+                student_id=principal.user_id,
+                skill_id=skill_id,
+                question_id=payload.question_id,
+                selected_option_key=payload.selected_option_key,
+            )
+        except ValueError as exc:
+            raise _err(status.HTTP_400_BAD_REQUEST, "INVALID_LEARNING_CHECK", str(exc), request) from exc
+
+
+@university_router.post("/departments", status_code=status.HTTP_201_CREATED)
+def uni_create_department(
+    payload: CreateDepartmentRequest,
+    principal: AuthenticatedPrincipal = Depends(require_roles("university_admin")),
+    settings: Settings = Depends(get_app_settings),
+) -> dict[str, object]:
+    engine = get_runtime_engine(settings.database_url)
+    with engine.begin() as conn:
+        return create_department(
+            conn,
+            tenant_id=principal.tenant_id,
+            actor_id=principal.user_id,
+            actor_role=principal.role,
+            code=payload.code,
+            name=payload.name,
+        )
+
+
+@university_router.get("/departments")
+def uni_list_departments(
+    principal: AuthenticatedPrincipal = Depends(require_roles("university_admin", "university_staff")),
+    settings: Settings = Depends(get_app_settings),
+) -> dict[str, object]:
+    engine = get_runtime_engine(settings.database_url)
+    with engine.begin() as conn:
+        return {"departments": list_departments(conn, tenant_id=principal.tenant_id)}
+
+
+@university_router.post("/batches", status_code=status.HTTP_201_CREATED)
+def uni_create_batch(
+    payload: CreateBatchRequest,
+    principal: AuthenticatedPrincipal = Depends(require_roles("university_admin")),
+    settings: Settings = Depends(get_app_settings),
+) -> dict[str, object]:
+    engine = get_runtime_engine(settings.database_url)
+    with engine.begin() as conn:
+        return create_batch(
+            conn,
+            tenant_id=principal.tenant_id,
+            actor_id=principal.user_id,
+            actor_role=principal.role,
+            code=payload.code,
+            label=payload.label,
+        )
+
+
+@university_router.get("/batches")
+def uni_list_batches(
+    principal: AuthenticatedPrincipal = Depends(require_roles("university_admin", "university_staff")),
+    settings: Settings = Depends(get_app_settings),
+) -> dict[str, object]:
+    engine = get_runtime_engine(settings.database_url)
+    with engine.begin() as conn:
+        return {"batches": list_batches(conn, tenant_id=principal.tenant_id)}
+
+
+@university_router.patch("/assignments")
+def uni_assign_taxonomy(
+    payload: AssignTaxonomyRequest,
+    request: Request,
+    principal: AuthenticatedPrincipal = Depends(require_roles("university_admin")),
+    settings: Settings = Depends(get_app_settings),
+) -> dict[str, object]:
+    engine = get_runtime_engine(settings.database_url)
+    with engine.begin() as conn:
+        try:
+            return assign_student_taxonomy(
+                conn,
+                tenant_id=principal.tenant_id,
+                actor_id=principal.user_id,
+                actor_role=principal.role,
+                student_user_id=payload.student_user_id,
+                department_id=payload.department_id,
+                batch_id=payload.batch_id,
+            )
+        except LookupError as exc:
+            raise _err(status.HTTP_404_NOT_FOUND, "STUDENT_NOT_FOUND", str(exc), request) from exc
+
+
+@university_router.get("/analytics")
+def uni_aggregate_analytics(
+    principal: AuthenticatedPrincipal = Depends(require_roles("university_admin", "university_staff")),
+    settings: Settings = Depends(get_app_settings),
+) -> dict[str, object]:
+    engine = get_runtime_engine(settings.database_url)
+    with engine.begin() as conn:
+        return get_university_aggregate_analytics(conn, tenant_id=principal.tenant_id)

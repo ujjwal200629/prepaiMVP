@@ -1,0 +1,482 @@
+[
+  {
+    "slug": "q_sql_where_and_or",
+    "pillar": "sql",
+    "q_type": "sql_concept",
+    "skill_slugs": ["sql_select_where"],
+    "difficulty": 1,
+    "status": "DRAFT",
+    "source_author_note": "Original PrepAI Phase 2 SQL item verified by SQLite+PG execution (DRAFT).",
+    "prompt": "Table `orders(id, city, amount)`: rows (1,'Pune',500), (2,'Delhi',200), (3,'Pune',100). What does `SELECT COUNT(*) FROM orders WHERE city = 'Pune' AND amount >= 200;` return?",
+    "options": [
+      {"key": "a", "text": "1"},
+      {"key": "b", "text": "2"},
+      {"key": "c", "text": "3"},
+      {"key": "d", "text": "0"}
+    ],
+    "correct_option_key": "a",
+    "explanation": "Only order 1 matches both city='Pune' and amount >= 200; order 3 has amount 100.",
+    "sql_verification": {
+      "schema_sql": "CREATE TABLE orders (id INTEGER PRIMARY KEY, city TEXT, amount INTEGER); INSERT INTO orders VALUES (1,'Pune',500),(2,'Delhi',200),(3,'Pune',100);",
+      "query_sql": "SELECT COUNT(*) FROM orders WHERE city = 'Pune' AND amount >= 200;",
+      "expected_rows": [[1]],
+      "expected_answer_contains": "1"
+    }
+  },
+  {
+    "slug": "q_sql_null_count",
+    "pillar": "sql",
+    "q_type": "sql_concept",
+    "skill_slugs": ["sql_null_handling", "sql_aggregate_count_sum"],
+    "difficulty": 1,
+    "status": "DRAFT",
+    "source_author_note": "Original PrepAI Phase 2 SQL item verified by SQLite+PG execution (DRAFT).",
+    "prompt": "Table `leads(id, phone)`: rows (1,'999'), (2,NULL), (3,'888'), (4,NULL). What does `SELECT COUNT(*), COUNT(phone) FROM leads;` return?",
+    "options": [
+      {"key": "a", "text": "4 and 2"},
+      {"key": "b", "text": "4 and 4"},
+      {"key": "c", "text": "2 and 2"},
+      {"key": "d", "text": "2 and 4"}
+    ],
+    "correct_option_key": "a",
+    "explanation": "COUNT(*) counts all 4 rows including NULLs, whereas COUNT(phone) skips NULL values and returns 2.",
+    "sql_verification": {
+      "schema_sql": "CREATE TABLE leads (id INTEGER PRIMARY KEY, phone TEXT); INSERT INTO leads VALUES (1,'999'),(2,NULL),(3,'888'),(4,NULL);",
+      "query_sql": "SELECT COUNT(*), COUNT(phone) FROM leads;",
+      "expected_rows": [[4, 2]],
+      "expected_answer_contains": "4 and 2"
+    }
+  },
+  {
+    "slug": "q_sql_coalesce_avg",
+    "pillar": "sql",
+    "q_type": "sql_concept",
+    "skill_slugs": ["sql_null_handling"],
+    "difficulty": 2,
+    "status": "DRAFT",
+    "source_author_note": "Original PrepAI Phase 2 SQL item verified by SQLite+PG execution (DRAFT).",
+    "prompt": "Table `scores(id, pts)`: rows (1,10), (2,NULL), (3,20). What does `SELECT AVG(COALESCE(pts, 0)) FROM scores;` evaluate to?",
+    "options": [
+      {"key": "a", "text": "15"},
+      {"key": "b", "text": "10"},
+      {"key": "c", "text": "30"},
+      {"key": "d", "text": "NULL"}
+    ],
+    "correct_option_key": "b",
+    "explanation": "COALESCE replaces NULL with 0 so all 3 rows contribute (10 + 0 + 20) / 3 = 10.",
+    "sql_verification": {
+      "schema_sql": "CREATE TABLE scores (id INTEGER PRIMARY KEY, pts INTEGER); INSERT INTO scores VALUES (1,10),(2,NULL),(3,20);",
+      "query_sql": "SELECT ROUND(AVG(COALESCE(pts, 0))) FROM scores;",
+      "expected_rows": [[10]],
+      "expected_answer_contains": "10"
+    }
+  },
+  {
+    "slug": "q_sql_having_filter",
+    "pillar": "sql",
+    "q_type": "sql_concept",
+    "skill_slugs": ["sql_group_by_having"],
+    "difficulty": 2,
+    "status": "DRAFT",
+    "source_author_note": "Original PrepAI Phase 2 SQL item verified by SQLite+PG execution (DRAFT).",
+    "prompt": "Table `sales(rep, rev)`: rows ('A',40),('A',70),('B',90),('C',60),('C',60). How many reps return from `SELECT rep FROM sales GROUP BY rep HAVING SUM(rev) > 100;`?",
+    "options": [
+      {"key": "a", "text": "1 (C only)"},
+      {"key": "b", "text": "2 (A and C)"},
+      {"key": "c", "text": "3 (A, B, and C)"},
+      {"key": "d", "text": "0"}
+    ],
+    "correct_option_key": "b",
+    "explanation": "Rep A sums to 110 and Rep C sums to 120; Rep B sums to 90 which fails HAVING SUM(rev) > 100.",
+    "sql_verification": {
+      "schema_sql": "CREATE TABLE sales (rep TEXT, rev INTEGER); INSERT INTO sales VALUES ('A',40),('A',70),('B',90),('C',60),('C',60);",
+      "query_sql": "SELECT rep FROM sales GROUP BY rep HAVING SUM(rev) > 100 ORDER BY rep;",
+      "expected_rows": [["A"], ["C"]],
+      "expected_answer_contains": "A and C"
+    }
+  },
+  {
+    "slug": "q_sql_case_sum",
+    "pillar": "sql",
+    "q_type": "sql_concept",
+    "skill_slugs": ["sql_case_when"],
+    "difficulty": 2,
+    "status": "DRAFT",
+    "source_author_note": "Original PrepAI Phase 2 SQL item verified by SQLite+PG execution (DRAFT).",
+    "prompt": "Table `tickets(id, status)`: (1,'open'),(2,'closed'),(3,'open'),(4,'pending'). What does `SELECT SUM(CASE WHEN status = 'open' THEN 1 ELSE 0 END) FROM tickets;` return?",
+    "options": [
+      {"key": "a", "text": "2"},
+      {"key": "b", "text": "4"},
+      {"key": "c", "text": "1"},
+      {"key": "d", "text": "3"}
+    ],
+    "correct_option_key": "a",
+    "explanation": "Conditional aggregation maps 'open' rows to 1 and non-open rows to 0, summing to 2.",
+    "sql_verification": {
+      "schema_sql": "CREATE TABLE tickets (id INTEGER PRIMARY KEY, status TEXT); INSERT INTO tickets VALUES (1,'open'),(2,'closed'),(3,'open'),(4,'pending');",
+      "query_sql": "SELECT SUM(CASE WHEN status = 'open' THEN 1 ELSE 0 END) FROM tickets;",
+      "expected_rows": [[2]],
+      "expected_answer_contains": "2"
+    }
+  },
+  {
+    "slug": "q_sql_left_anti_join",
+    "pillar": "sql",
+    "q_type": "sql_concept",
+    "skill_slugs": ["sql_left_join_anti"],
+    "difficulty": 2,
+    "status": "DRAFT",
+    "source_author_note": "Original PrepAI Phase 2 SQL item verified by SQLite+PG execution (DRAFT).",
+    "prompt": "Table `users(id)`: (1),(2),(3). Table `orders(id, user_id)`: (10,1),(11,1). What does `SELECT u.id FROM users u LEFT JOIN orders o ON o.user_id = u.id WHERE o.id IS NULL ORDER BY u.id;` return?",
+    "options": [
+      {"key": "a", "text": "Rows 2 and 3"},
+      {"key": "b", "text": "Row 1 only"},
+      {"key": "c", "text": "Rows 1, 2, and 3"},
+      {"key": "d", "text": "Empty result"}
+    ],
+    "correct_option_key": "a",
+    "explanation": "LEFT JOIN keeps unmatched users 2 and 3 with NULL order columns; filtering WHERE o.id IS NULL returns users with zero orders.",
+    "sql_verification": {
+      "schema_sql": "CREATE TABLE users (id INTEGER PRIMARY KEY); CREATE TABLE orders (id INTEGER PRIMARY KEY, user_id INTEGER); INSERT INTO users VALUES (1),(2),(3); INSERT INTO orders VALUES (10,1),(11,1);",
+      "query_sql": "SELECT u.id FROM users u LEFT JOIN orders o ON o.user_id = u.id WHERE o.id IS NULL ORDER BY u.id;",
+      "expected_rows": [[2], [3]],
+      "expected_answer_contains": "2 and 3"
+    }
+  },
+  {
+    "slug": "q_sql_join_fanout",
+    "pillar": "sql",
+    "q_type": "sql_concept",
+    "skill_slugs": ["sql_multi_table_joins", "sql_query_debugging"],
+    "difficulty": 3,
+    "status": "DRAFT",
+    "source_author_note": "Original PrepAI Phase 2 SQL item verified by SQLite+PG execution (DRAFT).",
+    "prompt": "Order 1 has header amount=100 in `orders(id, amount)` and two rows in `order_items(id, order_id)`: (1,1),(2,1). What does `SELECT SUM(o.amount) FROM orders o JOIN order_items i ON i.order_id = o.id;` return?",
+    "options": [
+      {"key": "a", "text": "100"},
+      {"key": "b", "text": "200 (duplicated across two line items)"},
+      {"key": "c", "text": "50"},
+      {"key": "d", "text": "0"}
+    ],
+    "correct_option_key": "b",
+    "explanation": "Joining a 1-row order header with 2 child line items duplicates the parent header row before SUM(), inflating 100 into 200.",
+    "sql_verification": {
+      "schema_sql": "CREATE TABLE orders (id INTEGER PRIMARY KEY, amount INTEGER); CREATE TABLE order_items (id INTEGER PRIMARY KEY, order_id INTEGER); INSERT INTO orders VALUES (1,100); INSERT INTO order_items VALUES (1,1),(2,1);",
+      "query_sql": "SELECT SUM(o.amount) FROM orders o JOIN order_items i ON i.order_id = o.id;",
+      "expected_rows": [[200]],
+      "expected_answer_contains": "200"
+    }
+  },
+  {
+    "slug": "q_sql_window_row_number",
+    "pillar": "sql",
+    "q_type": "sql_concept",
+    "skill_slugs": ["sql_window_row_number", "sql_cte_with"],
+    "difficulty": 3,
+    "status": "DRAFT",
+    "source_author_note": "Original PrepAI Phase 2 SQL item verified by SQLite+PG execution (DRAFT).",
+    "prompt": "Table `tx(cust, amt)`: ('A',30),('A',80),('B',50). With `ROW_NUMBER() OVER (PARTITION BY cust ORDER BY amt DESC)`, which `amt` values keep `rn = 1`?",
+    "options": [
+      {"key": "a", "text": "80 for A and 50 for B"},
+      {"key": "b", "text": "30 for A and 50 for B"},
+      {"key": "c", "text": "Only 80 for A"},
+      {"key": "d", "text": "80, 30, and 50"}
+    ],
+    "correct_option_key": "a",
+    "explanation": "Partitioning by cust assigns rn=1 independently to the highest amount within each customer partition.",
+    "sql_verification": {
+      "schema_sql": "CREATE TABLE tx (cust TEXT, amt INTEGER); INSERT INTO tx VALUES ('A',30),('A',80),('B',50);",
+      "query_sql": "WITH ranked AS (SELECT cust, amt, ROW_NUMBER() OVER (PARTITION BY cust ORDER BY amt DESC) AS rn FROM tx) SELECT cust, amt FROM ranked WHERE rn = 1 ORDER BY cust;",
+      "expected_rows": [["A", 80], ["B", 50]],
+      "expected_answer_contains": "80 for A and 50 for B"
+    }
+  },
+  {
+    "slug": "q_sql_rank_vs_dense_rank",
+    "pillar": "sql",
+    "q_type": "mcq",
+    "skill_slugs": ["sql_window_rank_dense"],
+    "difficulty": 3,
+    "status": "DRAFT",
+    "source_author_note": "Original PrepAI Phase 2 conceptual SQL item (DRAFT).",
+    "prompt": "Given descending scores [100, 90, 90, 80], what ranks does `DENSE_RANK()` assign compared to `RANK()` for score 80?",
+    "options": [
+      {"key": "a", "text": "DENSE_RANK assigns 3 while RANK assigns 4"},
+      {"key": "b", "text": "Both assign 4"},
+      {"key": "c", "text": "DENSE_RANK assigns 4 while RANK assigns 3"},
+      {"key": "d", "text": "Both assign 3"}
+    ],
+    "correct_option_key": "a",
+    "explanation": "After a tie at rank 2 (90, 90), RANK() leaves a gap and skips to 4, while DENSE_RANK() produces consecutive integers and assigns 3."
+  },
+  {
+    "slug": "q_xl_countifs",
+    "pillar": "spreadsheets",
+    "q_type": "mcq",
+    "skill_slugs": ["excel_basic_formulas"],
+    "difficulty": 1,
+    "status": "DRAFT",
+    "source_author_note": "Original PrepAI Phase 2 spreadsheet item (DRAFT).",
+    "prompt": "Which Excel formula counts rows where Region (A2:A50) equals \"West\" AND Amount (B2:B50) is greater than 1000?",
+    "options": [
+      {"key": "a", "text": "=COUNTIFS(A2:A50, \"West\", B2:B50, \">1000\")"},
+      {"key": "b", "text": "=COUNTIF(A2:A50, \"West\", B2:B50, >1000)"},
+      {"key": "c", "text": "=SUMIFS(A2:A50, \"West\", B2:B50, \">1000\")"},
+      {"key": "d", "text": "=COUNTA(A2:A50=\"West\")"}
+    ],
+    "correct_option_key": "a",
+    "explanation": "COUNTIFS supports multiple criteria ranges with quoted comparison operators such as \">1000\"."
+  },
+  {
+    "slug": "q_xl_text_types",
+    "pillar": "spreadsheets",
+    "q_type": "mcq",
+    "skill_slugs": ["excel_data_types", "excel_cleaning_trim"],
+    "difficulty": 1,
+    "status": "DRAFT",
+    "source_author_note": "Original PrepAI Phase 2 spreadsheet item (DRAFT).",
+    "prompt": "Imported IDs in column A contain trailing spaces causing lookup mismatches. Which function strips leading, trailing, and repeated internal spaces?",
+    "options": [
+      {"key": "a", "text": "=TRIM(A2)"},
+      {"key": "b", "text": "=LEFT(A2, 5)"},
+      {"key": "c", "text": "=LEN(A2)"},
+      {"key": "d", "text": "=ROUND(A2, 0)"}
+    ],
+    "correct_option_key": "a",
+    "explanation": "TRIM removes leading/trailing spaces and collapses extra internal spaces between words."
+  },
+  {
+    "slug": "q_xl_if_nested",
+    "pillar": "spreadsheets",
+    "q_type": "mcq",
+    "skill_slugs": ["excel_conditional_logic"],
+    "difficulty": 1,
+    "status": "DRAFT",
+    "source_author_note": "Original PrepAI Phase 2 spreadsheet item (DRAFT).",
+    "prompt": "If cell C2 is 75, what does `=IF(C2>=80, \"Pass\", IF(C2>=60, \"Borderline\", \"Retry\"))` return?",
+    "options": [
+      {"key": "a", "text": "Borderline"},
+      {"key": "b", "text": "Pass"},
+      {"key": "c", "text": "Retry"},
+      {"key": "d", "text": "TRUE"}
+    ],
+    "correct_option_key": "a",
+    "explanation": "75 fails >=80 so Excel evaluates the inner IF, where 75 >= 60 returns \"Borderline\"."
+  },
+  {
+    "slug": "q_xl_xlookup_advantage",
+    "pillar": "spreadsheets",
+    "q_type": "mcq",
+    "skill_slugs": ["excel_lookup_xlookup"],
+    "difficulty": 2,
+    "status": "DRAFT",
+    "source_author_note": "Original PrepAI Phase 2 spreadsheet item (DRAFT).",
+    "prompt": "Why does `XLOOKUP` avoid a common `VLOOKUP` breakage when a new column is inserted inside the table?",
+    "options": [
+      {"key": "a", "text": "XLOOKUP references separate lookup and return ranges instead of a hard-coded column index number"},
+      {"key": "b", "text": "XLOOKUP always sorts the lookup column alphabetically before matching"},
+      {"key": "c", "text": "XLOOKUP can only return numeric values"},
+      {"key": "d", "text": "VLOOKUP automatically skips exact matches unless range_lookup is omitted"}
+    ],
+    "correct_option_key": "a",
+    "explanation": "VLOOKUP relies on a positional column index number (e.g., 3), which breaks if columns shift, whereas XLOOKUP binds explicitly to the return range."
+  },
+  {
+    "slug": "q_xl_pivot_granularity",
+    "pillar": "spreadsheets",
+    "q_type": "mcq",
+    "skill_slugs": ["excel_pivot_tables"],
+    "difficulty": 2,
+    "status": "DRAFT",
+    "source_author_note": "Original PrepAI Phase 2 spreadsheet item (DRAFT).",
+    "prompt": "In a PivotTable showing average order discount per store, why can placing a raw pre-computed \"%\" column inside AVERAGE mislead analysts across stores of different sizes?",
+    "options": [
+      {"key": "a", "text": "An unweighted average of percentages ignores order volume weights; weighted total discount / total gross sales is needed"},
+      {"key": "b", "text": "PivotTables cannot compute averages on columns formatted as percentages"},
+      {"key": "c", "text": "Slicers erase negative rows during AVERAGE calculation"},
+      {"key": "d", "text": "PivotTables automatically apply MEDIAN instead of AVERAGE"}
+    ],
+    "correct_option_key": "a",
+    "explanation": "Averaging ratios across rows gives tiny and huge orders equal weight; calculated fields summing numerator and denominator preserve true rate weights."
+  },
+  {
+    "slug": "q_py_dict_lookup",
+    "pillar": "python_basics",
+    "q_type": "mcq",
+    "skill_slugs": ["py_lists_dicts"],
+    "difficulty": 1,
+    "status": "DRAFT",
+    "source_author_note": "Original PrepAI Phase 2 Python item (DRAFT).",
+    "prompt": "Given `counts = {\"sql\": 4}`, which call safely returns `0` instead of raising `KeyError` when looking up `\"excel\"`?",
+    "options": [
+      {"key": "a", "text": "counts.get(\"excel\", 0)"},
+      {"key": "b", "text": "counts[\"excel\"]"},
+      {"key": "c", "text": "counts.pop(\"excel\")"},
+      {"key": "d", "text": "counts.index(\"excel\")"}
+    ],
+    "correct_option_key": "a",
+    "explanation": "dict.get(key, default) returns the fallback default when the key is missing without mutating or raising KeyError."
+  },
+  {
+    "slug": "q_py_list_comp",
+    "pillar": "python_basics",
+    "q_type": "mcq",
+    "skill_slugs": ["py_loops_comprehensions"],
+    "difficulty": 1,
+    "status": "DRAFT",
+    "source_author_note": "Original PrepAI Phase 2 Python item (DRAFT).",
+    "prompt": "What does `[x * 2 for x in [1, 2, 3] if x > 1]` evaluate to in Python?",
+    "options": [
+      {"key": "a", "text": "[4, 6]"},
+      {"key": "b", "text": "[2, 4, 6]"},
+      {"key": "c", "text": "[2, 3]"},
+      {"key": "d", "text": "[1, 4, 6]"}
+    ],
+    "correct_option_key": "a",
+    "explanation": "The filter `if x > 1` keeps 2 and 3, then `x * 2` transforms them to [4, 6]."
+  },
+  {
+    "slug": "q_py_pandas_filter",
+    "pillar": "python_basics",
+    "q_type": "mcq",
+    "skill_slugs": ["py_pandas_series_df", "py_pandas_filtering"],
+    "difficulty": 2,
+    "status": "DRAFT",
+    "source_author_note": "Original PrepAI Phase 2 Python/pandas item (DRAFT).",
+    "prompt": "Which pandas expression filters DataFrame `df` for rows where `city == \"Mumbai\"` AND `revenue >= 500`?",
+    "options": [
+      {"key": "a", "text": "df[(df[\"city\"] == \"Mumbai\") & (df[\"revenue\"] >= 500)]"},
+      {"key": "b", "text": "df[df[\"city\"] == \"Mumbai\" and df[\"revenue\"] >= 500]"},
+      {"key": "c", "text": "df.where(\"city = Mumbai\", \"revenue >= 500\")"},
+      {"key": "d", "text": "df.iloc[\"Mumbai\", 500]"}
+    ],
+    "correct_option_key": "a",
+    "explanation": "Elementwise boolean Series conditions in pandas must use `&` with parentheses around each comparison, not Python's scalar `and`."
+  },
+  {
+    "slug": "q_py_pandas_missing",
+    "pillar": "python_basics",
+    "q_type": "mcq",
+    "skill_slugs": ["py_pandas_missing_values"],
+    "difficulty": 2,
+    "status": "DRAFT",
+    "source_author_note": "Original PrepAI Phase 2 Python/pandas item (DRAFT).",
+    "prompt": "Why should an analyst avoid blindly calling `df.dropna()` across an entire wide table before inspecting missingness per column?",
+    "options": [
+      {"key": "a", "text": "One sparse optional column can cause dropna() to discard most valid rows across unrelated metrics"},
+      {"key": "b", "text": "dropna() converts all numeric columns into strings"},
+      {"key": "c", "text": "dropna() raises an error whenever fewer than 50% of rows contain NaN"},
+      {"key": "d", "text": "dropna() replaces NaN values with 0 silently"}
+    ],
+    "correct_option_key": "a",
+    "explanation": "By default df.dropna() drops any row containing at least one NaN in any column, which can wipe out valid records and introduce selection bias."
+  },
+  {
+    "slug": "q_py_pandas_groupby",
+    "pillar": "python_basics",
+    "q_type": "mcq",
+    "skill_slugs": ["py_pandas_groupby"],
+    "difficulty": 2,
+    "status": "DRAFT",
+    "source_author_note": "Original PrepAI Phase 2 Python/pandas item (DRAFT).",
+    "prompt": "What does `df.groupby(\"dept\")[\"salary\"].agg([\"count\", \"median\"])` compute?",
+    "options": [
+      {"key": "a", "text": "Non-null salary count and median salary for each distinct department"},
+      {"key": "b", "text": "Total sum of all columns regardless of department"},
+      {"key": "c", "text": "A sorted list of employee names per department"},
+      {"key": "d", "text": "Pairwise correlations between dept and salary"}
+    ],
+    "correct_option_key": "a",
+    "explanation": "groupby(\"dept\") partitions rows by dept and computes both count and median of salary per partition."
+  },
+  {
+    "slug": "q_bi_chart_choice",
+    "pillar": "bi_storytelling",
+    "q_type": "mcq",
+    "skill_slugs": ["bi_chart_selection"],
+    "difficulty": 1,
+    "status": "DRAFT",
+    "source_author_note": "Original PrepAI Phase 2 BI item (DRAFT).",
+    "prompt": "You need to compare monthly churn rate across 12 sequential months for two subscription tiers. Which visual choice communicates the trend cleanest?",
+    "options": [
+      {"key": "a", "text": "A two-series line chart with Month on the x-axis and Churn % starting at 0% on the y-axis"},
+      {"key": "b", "text": "12 separate pie charts side by side"},
+      {"key": "c", "text": "A 3D stacked area chart"},
+      {"key": "d", "text": "An unsorted scatter plot of Month names"}
+    ],
+    "correct_option_key": "a",
+    "explanation": "Multi-series line charts over ordered time axes make slope changes and cross-tier trend comparisons clear without pie/3D distortion."
+  },
+  {
+    "slug": "q_bi_median_skew",
+    "pillar": "bi_storytelling",
+    "q_type": "mcq",
+    "skill_slugs": ["bi_distribution_outliers"],
+    "difficulty": 2,
+    "status": "DRAFT",
+    "source_author_note": "Original PrepAI Phase 2 BI item (DRAFT).",
+    "prompt": "Most delivery times sit between 25–35 minutes, but 2% of orders took 300+ minutes due to storms. Which summary metric best represents a typical customer's wait?",
+    "options": [
+      {"key": "a", "text": "Median (and p90/p95 reported separately for tail delays)"},
+      {"key": "b", "text": "Arithmetic mean alone without spread"},
+      {"key": "c", "text": "Maximum value"},
+      {"key": "d", "text": "Sum of all wait minutes"}
+    ],
+    "correct_option_key": "a",
+    "explanation": "Extreme right-tail outliers pull the mean upward; pairing median with tail percentiles represents both typical and outlier experience."
+  },
+  {
+    "slug": "q_bi_metric_denominator",
+    "pillar": "bi_storytelling",
+    "q_type": "mcq",
+    "skill_slugs": ["bi_metric_definitions", "bi_funnel_analysis"],
+    "difficulty": 2,
+    "status": "DRAFT",
+    "source_author_note": "Original PrepAI Phase 2 BI item (DRAFT).",
+    "prompt": "A checkout team reports \"Signup -> Payment\" conversion jumped from 20% to 40%, while paid orders stayed flat. What denominator change explains this?",
+    "options": [
+      {"key": "a", "text": "Top-of-funnel signups dropped by half while existing high-intent buyers kept paying"},
+      {"key": "b", "text": "Payment processing latency increased by 40%"},
+      {"key": "c", "text": "Average order value doubled without changing conversion"},
+      {"key": "d", "text": "Pie charts rounded 20% up to 40%"}
+    ],
+    "correct_option_key": "a",
+    "explanation": "A shrinking funnel denominator boosts a step-to-step conversion ratio even when absolute successful conversions remain unchanged."
+  },
+  {
+    "slug": "q_bi_simpsons_paradox",
+    "pillar": "bi_storytelling",
+    "q_type": "mcq",
+    "skill_slugs": ["bi_root_cause_breakdown"],
+    "difficulty": 3,
+    "status": "DRAFT",
+    "source_author_note": "Original PrepAI Phase 2 BI item (DRAFT).",
+    "prompt": "Both City A and City B improved retention quarter-over-quarter, yet overall company retention dropped. What most plausibly caused the drop?",
+    "options": [
+      {"key": "a", "text": "Traffic mix shifted heavily toward the lower-retention city (Simpson's Paradox / mix shift)"},
+      {"key": "b", "text": "SQL SUM() rounded percentages downward"},
+      {"key": "c", "text": "Both cities actually had negative growth"},
+      {"key": "d", "text": "Median retention always diverges from sum retention"}
+    ],
+    "correct_option_key": "a",
+    "explanation": "When segment proportions shift substantially toward a lower-baseline segment, overall weighted averages can decline even as every individual segment improves."
+  },
+  {
+    "slug": "q_bi_privacy_bias",
+    "pillar": "bi_storytelling",
+    "q_type": "mcq",
+    "skill_slugs": ["bi_data_ethics_bias", "bi_executive_summary"],
+    "difficulty": 2,
+    "status": "DRAFT",
+    "source_author_note": "Original PrepAI Phase 2 BI item (DRAFT).",
+    "prompt": "An optional user satisfaction survey gets replies mainly from angry callers and ultra-loyal promoters. Why shouldn't an analyst extrapolate the score as representative of all users?",
+    "options": [
+      {"key": "a", "text": "Voluntary response / self-selection bias over-represents extreme opinions and misses silent typical users"},
+      {"key": "b", "text": "Percentages over 100 responses require a 3D bar chart"},
+      {"key": "c", "text": "Text comments cannot be stored in spreadsheets"},
+      {"key": "d", "text": "Mean scores are always identical to median scores in surveys"}
+    ],
+    "correct_option_key": "a",
+    "explanation": "Self-selected survey samples systematically exclude silent middle users, biasing average satisfaction estimates."
+  }
+]

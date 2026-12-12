@@ -1,0 +1,545 @@
+[
+  {
+    "slug": "excel_data_types",
+    "name": "Spreadsheet Data Types & Formatting",
+    "pillar": "spreadsheets",
+    "difficulty": 1,
+    "is_core": true,
+    "estimated_mins": 15,
+    "status": "DRAFT",
+    "author_note": "Original PrepAI Data Analyst node (DRAFT pending review).",
+    "prerequisites": []
+  },
+  {
+    "slug": "excel_cleaning_trim",
+    "name": "Text Cleaning (TRIM, CLEAN, SPLIT)",
+    "pillar": "spreadsheets",
+    "difficulty": 1,
+    "is_core": true,
+    "estimated_mins": 20,
+    "status": "DRAFT",
+    "author_note": "Original PrepAI Data Analyst node (DRAFT pending review).",
+    "prerequisites": [{"slug": "excel_data_types", "strength": "must_have"}]
+  },
+  {
+    "slug": "excel_basic_formulas",
+    "name": "Core Aggregations (SUM, AVERAGE, COUNTIFS)",
+    "pillar": "spreadsheets",
+    "difficulty": 1,
+    "is_core": true,
+    "estimated_mins": 20,
+    "status": "DRAFT",
+    "author_note": "Original PrepAI Data Analyst node (DRAFT pending review).",
+    "prerequisites": [{"slug": "excel_data_types", "strength": "must_have"}]
+  },
+  {
+    "slug": "excel_conditional_logic",
+    "name": "Conditional Logic (IF, IFS, AND/OR)",
+    "pillar": "spreadsheets",
+    "difficulty": 1,
+    "is_core": true,
+    "estimated_mins": 20,
+    "status": "DRAFT",
+    "author_note": "Original PrepAI Data Analyst node (DRAFT pending review).",
+    "prerequisites": [{"slug": "excel_basic_formulas", "strength": "must_have"}]
+  },
+  {
+    "slug": "excel_lookup_xlookup",
+    "name": "Lookups (XLOOKUP & INDEX/MATCH)",
+    "pillar": "spreadsheets",
+    "difficulty": 2,
+    "is_core": true,
+    "estimated_mins": 25,
+    "status": "DRAFT",
+    "author_note": "Original PrepAI Data Analyst node (DRAFT pending review).",
+    "prerequisites": [{"slug": "excel_basic_formulas", "strength": "must_have"}]
+  },
+  {
+    "slug": "excel_date_time_calc",
+    "name": "Date & Time Calculations",
+    "pillar": "spreadsheets",
+    "difficulty": 2,
+    "is_core": false,
+    "estimated_mins": 20,
+    "status": "DRAFT",
+    "author_note": "Original PrepAI Data Analyst node (DRAFT pending review).",
+    "prerequisites": [{"slug": "excel_data_types", "strength": "must_have"}]
+  },
+  {
+    "slug": "excel_data_validation",
+    "name": "Input Validation & Error Guards (IFERROR)",
+    "pillar": "spreadsheets",
+    "difficulty": 2,
+    "is_core": false,
+    "estimated_mins": 15,
+    "status": "DRAFT",
+    "author_note": "Original PrepAI Data Analyst node (DRAFT pending review).",
+    "prerequisites": [{"slug": "excel_conditional_logic", "strength": "must_have"}]
+  },
+  {
+    "slug": "excel_pivot_tables",
+    "name": "PivotTables & Slicers",
+    "pillar": "spreadsheets",
+    "difficulty": 2,
+    "is_core": true,
+    "estimated_mins": 25,
+    "status": "DRAFT",
+    "author_note": "Original PrepAI Data Analyst node (DRAFT pending review).",
+    "prerequisites": [
+      {"slug": "excel_cleaning_trim", "strength": "must_have"},
+      {"slug": "excel_basic_formulas", "strength": "must_have"}
+    ]
+  },
+  {
+    "slug": "excel_descriptive_stats",
+    "name": "Descriptive Statistics in Sheets",
+    "pillar": "spreadsheets",
+    "difficulty": 2,
+    "is_core": false,
+    "estimated_mins": 20,
+    "status": "DRAFT",
+    "author_note": "Original PrepAI Data Analyst node (DRAFT pending review).",
+    "prerequisites": [{"slug": "excel_basic_formulas", "strength": "must_have"}]
+  },
+  {
+    "slug": "excel_kpi_sheets",
+    "name": "Structured KPI Summary Sheets",
+    "pillar": "spreadsheets",
+    "difficulty": 3,
+    "is_core": false,
+    "estimated_mins": 25,
+    "status": "DRAFT",
+    "author_note": "Original PrepAI Data Analyst node (DRAFT pending review).",
+    "prerequisites": [
+      {"slug": "excel_lookup_xlookup", "strength": "must_have"},
+      {"slug": "excel_pivot_tables", "strength": "must_have"}
+    ]
+  },
+  {
+    "slug": "sql_select_where",
+    "name": "SELECT, Filtering & Logical Predicates",
+    "pillar": "sql",
+    "difficulty": 1,
+    "is_core": true,
+    "estimated_mins": 20,
+    "status": "DRAFT",
+    "author_note": "Original PrepAI Data Analyst node (DRAFT pending review).",
+    "prerequisites": []
+  },
+  {
+    "slug": "sql_order_limit",
+    "name": "Sorting, Pagination & DISTINCT",
+    "pillar": "sql",
+    "difficulty": 1,
+    "is_core": true,
+    "estimated_mins": 15,
+    "status": "DRAFT",
+    "author_note": "Original PrepAI Data Analyst node (DRAFT pending review).",
+    "prerequisites": [{"slug": "sql_select_where", "strength": "must_have"}]
+  },
+  {
+    "slug": "sql_null_handling",
+    "name": "NULL Semantics, IS NULL & COALESCE",
+    "pillar": "sql",
+    "difficulty": 1,
+    "is_core": true,
+    "estimated_mins": 20,
+    "status": "DRAFT",
+    "author_note": "Original PrepAI Data Analyst node (DRAFT pending review).",
+    "prerequisites": [{"slug": "sql_select_where", "strength": "must_have"}]
+  },
+  {
+    "slug": "sql_aggregate_count_sum",
+    "name": "SQL Aggregates (COUNT, SUM, AVG, MIN/MAX)",
+    "pillar": "sql",
+    "difficulty": 1,
+    "is_core": true,
+    "estimated_mins": 20,
+    "status": "DRAFT",
+    "author_note": "Original PrepAI Data Analyst node (DRAFT pending review).",
+    "prerequisites": [{"slug": "sql_null_handling", "strength": "must_have"}]
+  },
+  {
+    "slug": "sql_group_by_having",
+    "name": "Grouping & Filtering Groups (GROUP BY / HAVING)",
+    "pillar": "sql",
+    "difficulty": 2,
+    "is_core": true,
+    "estimated_mins": 25,
+    "status": "DRAFT",
+    "author_note": "Original PrepAI Data Analyst node (DRAFT pending review).",
+    "prerequisites": [{"slug": "sql_aggregate_count_sum", "strength": "must_have"}]
+  },
+  {
+    "slug": "sql_case_when",
+    "name": "Conditional Bucketing with CASE WHEN",
+    "pillar": "sql",
+    "difficulty": 2,
+    "is_core": true,
+    "estimated_mins": 20,
+    "status": "DRAFT",
+    "author_note": "Original PrepAI Data Analyst node (DRAFT pending review).",
+    "prerequisites": [{"slug": "sql_group_by_having", "strength": "recommended"}]
+  },
+  {
+    "slug": "sql_string_date_funcs",
+    "name": "SQL String & Date Manipulation",
+    "pillar": "sql",
+    "difficulty": 2,
+    "is_core": false,
+    "estimated_mins": 20,
+    "status": "DRAFT",
+    "author_note": "Original PrepAI Data Analyst node (DRAFT pending review).",
+    "prerequisites": [{"slug": "sql_select_where", "strength": "must_have"}]
+  },
+  {
+    "slug": "sql_inner_join",
+    "name": "INNER JOIN & Relational Keys",
+    "pillar": "sql",
+    "difficulty": 2,
+    "is_core": true,
+    "estimated_mins": 25,
+    "status": "DRAFT",
+    "author_note": "Original PrepAI Data Analyst node (DRAFT pending review).",
+    "prerequisites": [{"slug": "sql_group_by_having", "strength": "must_have"}]
+  },
+  {
+    "slug": "sql_left_join_anti",
+    "name": "LEFT JOIN & Missing-Match (Anti-Join) Patterns",
+    "pillar": "sql",
+    "difficulty": 2,
+    "is_core": true,
+    "estimated_mins": 25,
+    "status": "DRAFT",
+    "author_note": "Original PrepAI Data Analyst node (DRAFT pending review).",
+    "prerequisites": [
+      {"slug": "sql_inner_join", "strength": "must_have"},
+      {"slug": "sql_null_handling", "strength": "must_have"}
+    ]
+  },
+  {
+    "slug": "sql_multi_table_joins",
+    "name": "Multi-Table Joins & Grain Preservation",
+    "pillar": "sql",
+    "difficulty": 2,
+    "is_core": true,
+    "estimated_mins": 25,
+    "status": "DRAFT",
+    "author_note": "Original PrepAI Data Analyst node (DRAFT pending review).",
+    "prerequisites": [{"slug": "sql_left_join_anti", "strength": "must_have"}]
+  },
+  {
+    "slug": "sql_subqueries_in_exists",
+    "name": "Subqueries, IN & Correlated EXISTS",
+    "pillar": "sql",
+    "difficulty": 2,
+    "is_core": false,
+    "estimated_mins": 25,
+    "status": "DRAFT",
+    "author_note": "Original PrepAI Data Analyst node (DRAFT pending review).",
+    "prerequisites": [{"slug": "sql_left_join_anti", "strength": "must_have"}]
+  },
+  {
+    "slug": "sql_cte_with",
+    "name": "Readable Query Pipelines with CTEs (WITH)",
+    "pillar": "sql",
+    "difficulty": 2,
+    "is_core": true,
+    "estimated_mins": 25,
+    "status": "DRAFT",
+    "author_note": "Original PrepAI Data Analyst node (DRAFT pending review).",
+    "prerequisites": [{"slug": "sql_multi_table_joins", "strength": "must_have"}]
+  },
+  {
+    "slug": "sql_window_row_number",
+    "name": "Window Functions: ROW_NUMBER & Top-N per Group",
+    "pillar": "sql",
+    "difficulty": 3,
+    "is_core": true,
+    "estimated_mins": 25,
+    "status": "DRAFT",
+    "author_note": "Original PrepAI Data Analyst node (DRAFT pending review).",
+    "prerequisites": [{"slug": "sql_cte_with", "strength": "must_have"}]
+  },
+  {
+    "slug": "sql_window_rank_dense",
+    "name": "Window Ranking: RANK vs DENSE_RANK",
+    "pillar": "sql",
+    "difficulty": 3,
+    "is_core": false,
+    "estimated_mins": 20,
+    "status": "DRAFT",
+    "author_note": "Original PrepAI Data Analyst node (DRAFT pending review).",
+    "prerequisites": [{"slug": "sql_window_row_number", "strength": "must_have"}]
+  },
+  {
+    "slug": "sql_window_lag_lead",
+    "name": "Period-over-Period Analysis (LAG / LEAD)",
+    "pillar": "sql",
+    "difficulty": 3,
+    "is_core": true,
+    "estimated_mins": 25,
+    "status": "DRAFT",
+    "author_note": "Original PrepAI Data Analyst node (DRAFT pending review).",
+    "prerequisites": [{"slug": "sql_window_row_number", "strength": "must_have"}]
+  },
+  {
+    "slug": "sql_window_running_totals",
+    "name": "Running Totals & Moving Window Frames",
+    "pillar": "sql",
+    "difficulty": 3,
+    "is_core": false,
+    "estimated_mins": 25,
+    "status": "DRAFT",
+    "author_note": "Original PrepAI Data Analyst node (DRAFT pending review).",
+    "prerequisites": [{"slug": "sql_window_lag_lead", "strength": "recommended"}]
+  },
+  {
+    "slug": "sql_dedup_patterns",
+    "name": "Safe Deduplication Without Data Loss",
+    "pillar": "sql",
+    "difficulty": 3,
+    "is_core": false,
+    "estimated_mins": 20,
+    "status": "DRAFT",
+    "author_note": "Original PrepAI Data Analyst node (DRAFT pending review).",
+    "prerequisites": [{"slug": "sql_window_row_number", "strength": "must_have"}]
+  },
+  {
+    "slug": "sql_query_debugging",
+    "name": "SQL Grain Bugs & Result Validation",
+    "pillar": "sql",
+    "difficulty": 3,
+    "is_core": true,
+    "estimated_mins": 20,
+    "status": "DRAFT",
+    "author_note": "Original PrepAI Data Analyst node (DRAFT pending review).",
+    "prerequisites": [{"slug": "sql_multi_table_joins", "strength": "must_have"}]
+  },
+  {
+    "slug": "py_variables_types",
+    "name": "Python Variables, Strings & Numeric Types",
+    "pillar": "python_basics",
+    "difficulty": 1,
+    "is_core": true,
+    "estimated_mins": 15,
+    "status": "DRAFT",
+    "author_note": "Original PrepAI Data Analyst node (DRAFT pending review).",
+    "prerequisites": []
+  },
+  {
+    "slug": "py_lists_dicts",
+    "name": "Lists, Dictionaries & Sets",
+    "pillar": "python_basics",
+    "difficulty": 1,
+    "is_core": true,
+    "estimated_mins": 20,
+    "status": "DRAFT",
+    "author_note": "Original PrepAI Data Analyst node (DRAFT pending review).",
+    "prerequisites": [{"slug": "py_variables_types", "strength": "must_have"}]
+  },
+  {
+    "slug": "py_loops_comprehensions",
+    "name": "Control Flow, Loops & Comprehensions",
+    "pillar": "python_basics",
+    "difficulty": 1,
+    "is_core": true,
+    "estimated_mins": 20,
+    "status": "DRAFT",
+    "author_note": "Original PrepAI Data Analyst node (DRAFT pending review).",
+    "prerequisites": [{"slug": "py_lists_dicts", "strength": "must_have"}]
+  },
+  {
+    "slug": "py_functions_scope",
+    "name": "Reusable Functions & Defensive Handling",
+    "pillar": "python_basics",
+    "difficulty": 2,
+    "is_core": false,
+    "estimated_mins": 20,
+    "status": "DRAFT",
+    "author_note": "Original PrepAI Data Analyst node (DRAFT pending review).",
+    "prerequisites": [{"slug": "py_loops_comprehensions", "strength": "must_have"}]
+  },
+  {
+    "slug": "py_pandas_series_df",
+    "name": "pandas Series, DataFrames & CSV Loading",
+    "pillar": "python_basics",
+    "difficulty": 1,
+    "is_core": true,
+    "estimated_mins": 25,
+    "status": "DRAFT",
+    "author_note": "Original PrepAI Data Analyst node (DRAFT pending review).",
+    "prerequisites": [{"slug": "py_lists_dicts", "strength": "must_have"}]
+  },
+  {
+    "slug": "py_pandas_filtering",
+    "name": "Boolean Indexing, loc & iloc",
+    "pillar": "python_basics",
+    "difficulty": 2,
+    "is_core": true,
+    "estimated_mins": 20,
+    "status": "DRAFT",
+    "author_note": "Original PrepAI Data Analyst node (DRAFT pending review).",
+    "prerequisites": [{"slug": "py_pandas_series_df", "strength": "must_have"}]
+  },
+  {
+    "slug": "py_pandas_missing_values",
+    "name": "Missing Values & Type Conversion in pandas",
+    "pillar": "python_basics",
+    "difficulty": 2,
+    "is_core": true,
+    "estimated_mins": 20,
+    "status": "DRAFT",
+    "author_note": "Original PrepAI Data Analyst node (DRAFT pending review).",
+    "prerequisites": [{"slug": "py_pandas_filtering", "strength": "must_have"}]
+  },
+  {
+    "slug": "py_pandas_groupby",
+    "name": "pandas GroupBy & Named Aggregations",
+    "pillar": "python_basics",
+    "difficulty": 2,
+    "is_core": true,
+    "estimated_mins": 25,
+    "status": "DRAFT",
+    "author_note": "Original PrepAI Data Analyst node (DRAFT pending review).",
+    "prerequisites": [{"slug": "py_pandas_missing_values", "strength": "must_have"}]
+  },
+  {
+    "slug": "py_pandas_merge_join",
+    "name": "Merging & Reshaping DataFrames",
+    "pillar": "python_basics",
+    "difficulty": 3,
+    "is_core": false,
+    "estimated_mins": 25,
+    "status": "DRAFT",
+    "author_note": "Original PrepAI Data Analyst node (DRAFT pending review).",
+    "prerequisites": [{"slug": "py_pandas_groupby", "strength": "must_have"}]
+  },
+  {
+    "slug": "py_eda_summary",
+    "name": "Exploratory Data Analysis Workflow",
+    "pillar": "python_basics",
+    "difficulty": 3,
+    "is_core": false,
+    "estimated_mins": 25,
+    "status": "DRAFT",
+    "author_note": "Original PrepAI Data Analyst node (DRAFT pending review).",
+    "prerequisites": [
+      {"slug": "py_pandas_groupby", "strength": "must_have"},
+      {"slug": "excel_descriptive_stats", "strength": "recommended"}
+    ]
+  },
+  {
+    "slug": "bi_metric_definitions",
+    "name": "Defining Clear Business Metrics & Numerators",
+    "pillar": "bi_storytelling",
+    "difficulty": 1,
+    "is_core": true,
+    "estimated_mins": 20,
+    "status": "DRAFT",
+    "author_note": "Original PrepAI Data Analyst node (DRAFT pending review).",
+    "prerequisites": []
+  },
+  {
+    "slug": "bi_chart_selection",
+    "name": "Choosing the Right Visual for the Question",
+    "pillar": "bi_storytelling",
+    "difficulty": 1,
+    "is_core": true,
+    "estimated_mins": 20,
+    "status": "DRAFT",
+    "author_note": "Original PrepAI Data Analyst node (DRAFT pending review).",
+    "prerequisites": [{"slug": "bi_metric_definitions", "strength": "must_have"}]
+  },
+  {
+    "slug": "bi_distribution_outliers",
+    "name": "Distributions, Mean vs Median & Outliers",
+    "pillar": "bi_storytelling",
+    "difficulty": 2,
+    "is_core": true,
+    "estimated_mins": 20,
+    "status": "DRAFT",
+    "author_note": "Original PrepAI Data Analyst node (DRAFT pending review).",
+    "prerequisites": [{"slug": "bi_chart_selection", "strength": "must_have"}]
+  },
+  {
+    "slug": "bi_time_series_trends",
+    "name": "Time-Series Trends & Seasonality Traps",
+    "pillar": "bi_storytelling",
+    "difficulty": 2,
+    "is_core": false,
+    "estimated_mins": 20,
+    "status": "DRAFT",
+    "author_note": "Original PrepAI Data Analyst node (DRAFT pending review).",
+    "prerequisites": [{"slug": "bi_chart_selection", "strength": "must_have"}]
+  },
+  {
+    "slug": "bi_funnel_analysis",
+    "name": "Conversion Funnel & Drop-Off Diagnostics",
+    "pillar": "bi_storytelling",
+    "difficulty": 2,
+    "is_core": true,
+    "estimated_mins": 20,
+    "status": "DRAFT",
+    "author_note": "Original PrepAI Data Analyst node (DRAFT pending review).",
+    "prerequisites": [{"slug": "bi_metric_definitions", "strength": "must_have"}]
+  },
+  {
+    "slug": "bi_cohort_retention",
+    "name": "Cohort Retention Analysis",
+    "pillar": "bi_storytelling",
+    "difficulty": 3,
+    "is_core": false,
+    "estimated_mins": 25,
+    "status": "DRAFT",
+    "author_note": "Original PrepAI Data Analyst node (DRAFT pending review).",
+    "prerequisites": [{"slug": "bi_funnel_analysis", "strength": "must_have"}]
+  },
+  {
+    "slug": "bi_dashboard_hierarchy",
+    "name": "Executive Dashboard Layout & Filtering",
+    "pillar": "bi_storytelling",
+    "difficulty": 2,
+    "is_core": false,
+    "estimated_mins": 20,
+    "status": "DRAFT",
+    "author_note": "Original PrepAI Data Analyst node (DRAFT pending review).",
+    "prerequisites": [{"slug": "bi_chart_selection", "strength": "must_have"}]
+  },
+  {
+    "slug": "bi_root_cause_breakdown",
+    "name": "Segment Drilldowns & Simpson's Paradox Awareness",
+    "pillar": "bi_storytelling",
+    "difficulty": 3,
+    "is_core": true,
+    "estimated_mins": 25,
+    "status": "DRAFT",
+    "author_note": "Original PrepAI Data Analyst node (DRAFT pending review).",
+    "prerequisites": [
+      {"slug": "bi_distribution_outliers", "strength": "must_have"},
+      {"slug": "bi_funnel_analysis", "strength": "recommended"}
+    ]
+  },
+  {
+    "slug": "bi_executive_summary",
+    "name": "Actionable Recommendation Writing",
+    "pillar": "bi_storytelling",
+    "difficulty": 2,
+    "is_core": true,
+    "estimated_mins": 20,
+    "status": "DRAFT",
+    "author_note": "Original PrepAI Data Analyst node (DRAFT pending review).",
+    "prerequisites": [{"slug": "bi_dashboard_hierarchy", "strength": "must_have"}]
+  },
+  {
+    "slug": "bi_data_ethics_bias",
+    "name": "Sampling Bias, Missingness & Metric Gaming",
+    "pillar": "bi_storytelling",
+    "difficulty": 2,
+    "is_core": false,
+    "estimated_mins": 20,
+    "status": "DRAFT",
+    "author_note": "Original PrepAI Data Analyst node (DRAFT pending review).",
+    "prerequisites": [{"slug": "bi_distribution_outliers", "strength": "must_have"}]
+  }
+]

@@ -9,10 +9,14 @@ from typing import Any
 from sqlalchemy import (
     Boolean,
     CheckConstraint,
+    Date,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     Integer,
+    Numeric,
+    SmallInteger,
     String,
     Text,
     UniqueConstraint,
@@ -246,3 +250,355 @@ class EmailOtp(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
+
+
+class Skill(Base):
+    """Global curated skill taxonomy (SELECT-only for app/platform)."""
+
+    __tablename__ = "skills"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    track: Mapped[str] = mapped_column(String(64), nullable=False, default="data_analyst")
+    slug: Mapped[str] = mapped_column(String(100), unique=True, nullable=False)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    pillar: Mapped[str] = mapped_column(String(64), nullable=False)
+    difficulty: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    is_core: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
+    estimated_mins: Mapped[int] = mapped_column(Integer, nullable=False, server_default="20")
+    status: Mapped[str] = mapped_column(String(24), nullable=False, server_default="DRAFT")
+    author_note: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class SkillPrerequisite(Base):
+    """Directed acyclic prerequisite edge between two skills."""
+
+    __tablename__ = "skill_prerequisites"
+
+    skill_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("skills.id", ondelete="CASCADE"), primary_key=True
+    )
+    prerequisite_skill_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("skills.id", ondelete="CASCADE"), primary_key=True
+    )
+    strength: Mapped[str] = mapped_column(String(24), nullable=False, server_default="must_have")
+
+
+class Question(Base):
+    """Original PR-reviewed diagnostic question bank item."""
+
+    __tablename__ = "questions"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    track: Mapped[str] = mapped_column(String(64), nullable=False, default="data_analyst")
+    slug: Mapped[str] = mapped_column(String(100), unique=True, nullable=False)
+    q_type: Mapped[str] = mapped_column(String(32), nullable=False, server_default="mcq")
+    pillar: Mapped[str] = mapped_column(String(64), nullable=False)
+    prompt: Mapped[str] = mapped_column(Text, nullable=False)
+    options_json: Mapped[list[dict[str, str]]] = mapped_column(JSONB, nullable=False)
+    correct_option_key: Mapped[str] = mapped_column(String(16), nullable=False)
+    difficulty: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    explanation: Mapped[str] = mapped_column(Text, nullable=False)
+    sql_verification_json: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    status: Mapped[str] = mapped_column(String(24), nullable=False, server_default="DRAFT")
+    source_author_note: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class QuestionSkill(Base):
+    """Question-to-skill mapping."""
+
+    __tablename__ = "question_skills"
+
+    question_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("questions.id", ondelete="CASCADE"), primary_key=True
+    )
+    skill_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("skills.id", ondelete="CASCADE"), primary_key=True
+    )
+    weight: Mapped[float] = mapped_column(Numeric(4, 2), nullable=False, server_default="1.00")
+
+
+class CuratedResource(Base):
+    """Official linkable learning resource with PrepAI metadata only."""
+
+    __tablename__ = "curated_resources"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    skill_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("skills.id", ondelete="CASCADE"), nullable=False
+    )
+    slug: Mapped[str] = mapped_column(String(100), unique=True, nullable=False)
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    url: Mapped[str] = mapped_column(Text, nullable=False)
+    source_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    duration_mins: Mapped[int] = mapped_column(Integer, nullable=False)
+    difficulty: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    metadata_note: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    status: Mapped[str] = mapped_column(String(24), nullable=False, server_default="DRAFT")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class TenantDepartment(Base):
+    """Controlled admin-managed department taxonomy per university tenant."""
+
+    __tablename__ = "tenant_departments"
+    __table_args__ = (UniqueConstraint("tenant_id", "id", name="uq_tenant_departments_tenant_id_id"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False
+    )
+    code: Mapped[str] = mapped_column(String(32), nullable=False)
+    name: Mapped[str] = mapped_column(String(160), nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("true"))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class TenantBatch(Base):
+    """Controlled admin-managed graduation batch taxonomy per university tenant."""
+
+    __tablename__ = "tenant_batches"
+    __table_args__ = (UniqueConstraint("tenant_id", "id", name="uq_tenant_batches_tenant_id_id"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False
+    )
+    code: Mapped[str] = mapped_column(String(32), nullable=False)
+    label: Mapped[str] = mapped_column(String(160), nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("true"))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class StudentProfile(Base):
+    """Tenant-scoped student goal, daily budget, and admin-assigned department/batch."""
+
+    __tablename__ = "student_profiles"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["tenant_id", "department_id"],
+            ["tenant_departments.tenant_id", "tenant_departments.id"],
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "batch_id"],
+            ["tenant_batches.tenant_id", "tenant_batches.id"],
+            ondelete="RESTRICT",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    target_track: Mapped[str] = mapped_column(String(64), nullable=False, server_default="data_analyst")
+    daily_minutes_budget: Mapped[int] = mapped_column(Integer, nullable=False, server_default="25")
+    department_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    batch_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    goal_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class DiagnosticAttempt(Base):
+    """Baseline diagnostic attempt supporting save/resume, randomized option order, and 14-day retake gating."""
+
+    __tablename__ = "diagnostic_attempts"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False
+    )
+    student_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    track: Mapped[str] = mapped_column(String(64), nullable=False, server_default="data_analyst")
+    status: Mapped[str] = mapped_column(String(24), nullable=False, server_default="in_progress")
+    question_order_json: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, nullable=False)
+    draft_answers_json: Mapped[dict[str, str]] = mapped_column(
+        JSONB, nullable=False, server_default=text("'{}'::jsonb")
+    )
+    overall_score_pct: Mapped[float | None] = mapped_column(Numeric(5, 2), nullable=True)
+    pillar_scores_json: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    content_mode: Mapped[str] = mapped_column(String(16), nullable=False, server_default="DRAFT")
+    started_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    last_saved_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class AttemptAnswer(Base):
+    """Immutable submitted answer row for a diagnostic attempt."""
+
+    __tablename__ = "attempt_answers"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False
+    )
+    attempt_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("diagnostic_attempts.id", ondelete="CASCADE"), nullable=False
+    )
+    student_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    question_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("questions.id", ondelete="RESTRICT"), nullable=False
+    )
+    selected_option_key: Mapped[str] = mapped_column(String(16), nullable=False)
+    is_correct: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    answered_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class StudentPillarDiagnostic(Base):
+    """Append-only provisional pillar-level diagnostic score snapshot."""
+
+    __tablename__ = "student_pillar_diagnostics"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False
+    )
+    student_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    attempt_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("diagnostic_attempts.id", ondelete="CASCADE"), nullable=False
+    )
+    pillar: Mapped[str] = mapped_column(String(64), nullable=False)
+    items_tested: Mapped[int] = mapped_column(Integer, nullable=False)
+    items_correct: Mapped[int] = mapped_column(Integer, nullable=False)
+    score_pct: Mapped[float] = mapped_column(Numeric(5, 2), nullable=False)
+    provisional_band: Mapped[str] = mapped_column(String(32), nullable=False)
+    recorded_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class StudentSkillEvidence(Base):
+    """Per-student, per-skill competency state separating stage from provisional diagnostic signals."""
+
+    __tablename__ = "student_skill_evidence"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False
+    )
+    student_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    skill_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("skills.id", ondelete="RESTRICT"), nullable=False
+    )
+    stage: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    confidence: Mapped[float | None] = mapped_column(Numeric(4, 3), nullable=True)
+    diagnostic_signal: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    diagnostic_score_pct: Mapped[float | None] = mapped_column(Numeric(5, 2), nullable=True)
+    diagnostic_scope: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    diagnostic_attempt_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    diagnostic_recorded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    source_type: Mapped[str] = mapped_column(String(48), nullable=False)
+    source_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    recorded_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class EvidenceRecord(Base):
+    """Immutable evidence proof chain entry."""
+
+    __tablename__ = "evidence_records"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False
+    )
+    student_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    skill_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("skills.id", ondelete="RESTRICT"), nullable=False
+    )
+    stage: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    diagnostic_signal: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    source_type: Mapped[str] = mapped_column(String(48), nullable=False)
+    source_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    verifier_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    captured_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class DailyPlan(Base):
+    """Deterministic daily plan container for a student."""
+
+    __tablename__ = "daily_plans"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False
+    )
+    student_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    plan_date: Mapped[datetime] = mapped_column(Date, nullable=False)
+    budget_mins: Mapped[int] = mapped_column(Integer, nullable=False)
+    total_planned_mins: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[str] = mapped_column(String(24), nullable=False, server_default="active")
+    content_mode: Mapped[str] = mapped_column(String(16), nullable=False, server_default="DRAFT")
+    generated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class DailyPlanItem(Base):
+    """Individual daily plan step (strictly 1..4 items per plan)."""
+
+    __tablename__ = "daily_plan_items"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False
+    )
+    plan_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("daily_plans.id", ondelete="CASCADE"), nullable=False
+    )
+    student_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    item_order: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    skill_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("skills.id", ondelete="RESTRICT"), nullable=False
+    )
+    resource_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("curated_resources.id", ondelete="SET NULL"), nullable=True
+    )
+    item_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    estimated_mins: Mapped[int] = mapped_column(Integer, nullable=False)
+    priority_score: Mapped[float] = mapped_column(Numeric(8, 3), nullable=False)
+    reason_text: Mapped[str] = mapped_column(Text, nullable=False)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

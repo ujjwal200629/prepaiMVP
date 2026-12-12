@@ -7,37 +7,45 @@
 
 ## 1. The Four-Stage Competency Evidence Model
 
-Every `(student_id, skill_id)` pair maintains an explicit competency stage:
+Every `(student_id, skill_id)` pair begins unassessed (**Stage `0` / `not_tested`**) and maintains an explicit competency stage once verified:
 
 | Stage | Code Value | Meaning | Valid Triggers / Evidence Required |
 | :---: | :--- | :--- | :--- |
-| **1** | `self_reported` | Student claims familiarity or selected skill during onboarding | Onboarding self-rating (`verifier_type = 'self'`) |
-| **2** | `learning_completed` | Student engaged with curated resource and approved skill note | Resource completion + comprehension check (`verifier_type = 'system_rule'`) |
-| **3** | `assessment_verified` | Student passed original anti-copy MCQ and/or deterministic SQL sandbox check | `attempt_answers` with deterministic pass threshold (`>= 70%` on calibrated variants) |
+| **0** | `NULL` (`not_tested`) | Skill has no verified evidence yet (**no row** or `stage IS NULL`; `confidence IS NULL`) | Default state before diagnostic or when fewer than 3 directly tested items exist; never backfilled as `self_reported` |
+| **1** | `self_reported` | Optional explicit student self-rating during onboarding | Explicit onboarding self-rating (`verifier_type = 'self'`) |
+| **2** | `learning_completed` | Student engaged with curated resource and passed a deterministic comprehension check question | Passing comprehension check via `/api/v1/student/skills/{skill_id}/complete-learning` (`verifier_type = 'system_rule'`; never from resource click alone) |
+| **3** | `assessment_verified` | Student passed original anti-copy MCQ and/or deterministic SQL sandbox check | `attempt_answers` in Phase 3 calibrated assessment (`verifier_type = 'system_rule'`) |
 | **4** | `practically_demonstrated` | Student applied the skill in a milestone-verified project + passed defence review | Approved `student_projects` milestone + defence verification (`verifier_type = 'human' | 'rubric_verified'`) |
 
+### Separate Provisional Diagnostic Signals (Unproctored Baseline)
+- **Diagnostic vs. Evidence Separation:** Unproctored baseline diagnostics never set `stage` to Stages 2–4 (enforced by PostgreSQL constraint `ck_sse_baseline_never_stages_2_to_4`) and never fabricate a `confidence` value or `'self_reported'` fallback.
+- **Scoring Granularity Threshold (`>= 3` Items):**
+  - Diagnostics score and band each **pillar** (`student_pillar_diagnostics`: `needs_foundation` `< 40%`, `developing` `40–74.99%`, `strong_baseline` `>= 75%` when `items_tested >= 3`, else `insufficient_items`).
+  - Individual skills receive a provisional `diagnostic_signal` (`needs_foundation`, `developing`, `strong`, `diagnostic_scope = 'skill_min3'`) **only** when `>= 3` diagnostic items directly test that skill; otherwise `student_skill_evidence` records `stage IS NULL` / `'not_tested'` (or leaves higher existing stages intact).
+  - Retakes are limited to **1 submitted baseline per 14 days**, preserve attempt history, support in-progress save/resume, and **never downgrade** an already higher competency stage.
+
 ### Non-Negotiable Invariants
-1. **No Stage Inflation:** Stage 1 (`self_reported`) and Stage 2 (`learning_completed`) never count toward "Interview Ready" / "Verified Eligible" opportunity gates.
-2. **Evidence Chain Required:** Every row in `student_skill_evidence` must point to one or more immutable `evidence_records(source_type, source_id, verifier_type, captured_at)`.
+1. **No Stage Inflation:** Stage 0 (`not_tested`), Stage 1 (`self_reported`), and Stage 2 (`learning_completed`) never count toward "Interview Ready" / "Verified Eligible" opportunity gates.
+2. **Evidence Chain Required:** Every `student_skill_evidence` update appends an immutable `evidence_records(source_type, source_id, verifier_type, captured_at)` record; `ck_sse_no_empty_untested_row` forbids storing empty untested rows (`stage IS NULL AND diagnostic_signal IS NULL`).
 3. **LLM Isolation Rule:** An LLM advisory project review or mentor score **cannot** directly set Stage 3 or Stage 4; it can only inform a rubric/human review or produce an **`ADVISORY`** note.
 
 ---
 
 ## 2. Confidence, Recency & Decay
 
-- **`confidence` (`0.00` to `1.00`):** Derived deterministically from assessment accuracy, variant difficulty, attempt recency, and repeated verification.
-- **Decay Rule:** Verified skills decay slowly if untested over long horizons (e.g., after `45 days` without practice or assessment, `decay_factor` reduces effective confidence slightly and queues a lightweight `5-minute` spaced-recall refresher in the Orchestrator — it does **not** erase historical `evidence_records`).
+- **`confidence` (`NULL` until earned, else `0.00` to `1.00`):** `NULL` for untested skills (`not_tested`); derived deterministically from comprehension check / calibrated assessment accuracy, variant difficulty, and attempt recency once Stage `>= 2`.
+- **Decay Rule:** Verified skills decay slowly if untested over long horizons (planned Phase 3+: after `45 days` without practice or assessment, `decay_factor` reduces effective confidence slightly and queues a spaced-recall refresher in the Orchestrator — it does **not** erase historical `evidence_records`).
 
 ---
 
-## 3. Data Analyst MVP Skill Graph (40–60 Skills)
+## 3. Data Analyst MVP Skill Graph (48 Seeded `DRAFT` Skills)
 
-Organized as a prerequisite DAG across 4 pillars (`Data Analyst` track):
+Organized as a PostgreSQL + Python-validated prerequisite DAG across 4 pillars (`Data Analyst` track, all seeded `DRAFT` pending founder PR review):
 
-1. **Spreadsheet & Analytical Foundations (~10 skills):** Data types & cleaning, formulas (`XLOOKUP`/`INDEX-MATCH`), PivotTables, data validation, descriptive statistics, KPI framing.
-2. **SQL Mastery (~18 skills — Core Verified Backbone):** `SELECT`/`WHERE`/`ORDER BY`, `GROUP BY`/`HAVING`, `INNER`/`LEFT` joins, multi-table joins, `CASE` expressions, subqueries, CTEs (`WITH`), window functions (`ROW_NUMBER`, `RANK`, `LAG`/`LEAD`, running totals), date/string functions, NULL edge cases, query debugging.
-3. **Python Basics for Analysis (~10 skills — Practice & Conceptual in MVP):** Python syntax & data structures, pandas DataFrames loading/filtering, groupby aggregations, missing-value handling, exploratory summaries *(verified via conceptual/output MCQs + project artefacts in MVP; server-side Python sandbox deferred)*.
-4. **BI, Visualization & Business Storytelling (~10 skills):** Chart selection, dashboard layout & KPI hierarchy, funnel/cohort metrics, root-cause diagnosis, presenting insights to stakeholders.
+1. **Spreadsheets (`spreadsheets`, 10 skills):** Data types, `TRIM`/text cleaning, `COUNTIFS`/`SUMIFS`, `IF`/`IFS`, `XLOOKUP`, data validation, PivotTables, descriptive stats, KPI framing, workbook QA.
+2. **SQL Mastery (`sql`, 18 skills):** `SELECT`/`WHERE`, `ORDER BY`/`LIMIT`, `NULL`/`COALESCE`, aggregates, `GROUP BY`/`HAVING`, `CASE WHEN`, `INNER JOIN`, `LEFT JOIN` & anti-joins, multi-table joins, date/string functions, subqueries, CTEs (`WITH`), window functions (`ROW_NUMBER`, `RANK`/`DENSE_RANK`, `LAG`/`LEAD`, running totals), query debugging, schema grain checks.
+3. **Python & pandas Basics (`python_basics`, 10 skills):** Python variables & control flow, core collections (`list`/`dict`), functions, pandas DataFrame inspection, `loc`/`iloc`/boolean filtering, missing-value handling, `groupby` aggregations, `merge`/joins, date/string cleaning, tidy CSV export *(conceptual & output verification in MVP; server-side Python sandbox deferred)*.
+4. **BI & Storytelling (`bi_storytelling`, 10 skills):** Chart selection, distribution/outlier inspection, KPI hierarchy, dashboard clarity, funnel/cohort metrics, variance analysis, root-cause diagnosis, executive narrative, metric definitions, dashboard QA.
 
 ---
 

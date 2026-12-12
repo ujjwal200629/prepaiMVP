@@ -64,3 +64,17 @@ Original baseline assumed general part-time (~15–20 hrs/wk = 30–45 weeks). A
    - **TOTP MFA** mandatory for `super_admin` and `university_admin`.
    - **Self-service password reset** flow (hashed single-use token + OTP + session family revocation).
    - **Legal review (HIGH PRIORITY)** of `tenant_visibility` consent wording and DPDP legal basis.
+
+---
+
+## 4. Phase 2 Backlog (Split Into Thin Phase 2 Core + Phase 2B AI/Notes)
+
+1. **Thin Phase 2A Backend — Deterministic Learning Core (*Completed*; no LLM, no `pgvector`, no outbox/worker):**
+   - Migration `0006_phase2_learning_core` (`skills`, `skill_prerequisites` w/ DB DAG trigger, `questions`, `question_skills`, `curated_resources` read-only for `prepai_app`/`prepai_platform`; tenant-scoped `tenant_departments`, `tenant_batches`, `student_profiles` w/ composite tenant FKs, `diagnostic_attempts`, `attempt_answers`, `student_pillar_diagnostics`, `student_skill_evidence`, `evidence_records`, `daily_plans`, `daily_plan_items`).
+   - PR-reviewable `DRAFT` seeds (`48` Data Analyst skills across 4 pillars, `24` diagnostic MCQs w/ `8` SQLite+PG verified queries, `28` verified-reachable official links) gated strictly to `app_env=development` or `demo_mode=True` (never production).
+   - Pillar-level / `>= 3`-item diagnostic scoring with `in_progress` save/resume, 14-day retake limit, Stage `0` (`not_tested`), check-question-gated Stage `2`, and topological `<= 4`-item daily plan (`reason_text` per step).
+   - Controlled admin-managed department/batch assignment + aggregate-only university analytics enforcing `n < 5` suppression and complementary/differencing suppression (zero per-student endpoints).
+2. **Thin Phase 2A Frontend (*Pending Backend Review*):**
+   - Student Goal Selection, Diagnostic (with `DRAFT CONTENT` banner & resume support), Gap & Evidence Roadmap (`0..4`), `<= 4`-item Daily Plan UI, and aggregate-only University Department/Batch Analytics UI.
+3. **Phase 2B (Post-Review): Notes, Grounded Mentor, Outbox Worker & `pgvector`:**
+   - Official `pgvector` upstream build, pre-generated human-approved skill notes, `OllamaProvider` integration (`llama3.2:3b` / `qwen2.5:3b` one at a time on 7.42 GB RAM), cited student mentor, content flags, and durable Postgres outbox worker.

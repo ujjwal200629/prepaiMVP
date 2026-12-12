@@ -24,6 +24,8 @@ from app.domains.auth.router import router as auth_router
 from app.domains.auth.service import AuditWriteThrottle
 from app.domains.consents.router import require_required_consents
 from app.domains.consents.router import router as consents_router
+from app.domains.learning.router import student_router as student_learning_router
+from app.domains.learning.router import university_router as university_learning_router
 
 
 def create_app(
@@ -86,6 +88,8 @@ def create_app(
     app.include_router(invites_router)
     app.include_router(consents_router)
     app.include_router(ai_router)
+    app.include_router(student_learning_router)
+    app.include_router(university_learning_router)
 
     @app.get("/api/v1/health")
     def health(request: Request) -> JSONResponse:

@@ -121,6 +121,8 @@ def _upsert_env_file(
         "PLATFORM_LOGIN_RATE_LIMIT_WINDOW_SECONDS": "900",
         "AUDIT_FAILED_LOGIN_MAX_PER_WINDOW": "5",
         "AUDIT_FAILED_LOGIN_WINDOW_SECONDS": "60",
+        "DEMO_MODE": "false",
+        "DIAGNOSTIC_RETAKE_COOLDOWN_DAYS": "14",
     }
     if path.exists():
         lines = path.read_text(encoding="utf-8").splitlines()
@@ -168,6 +170,8 @@ def _upsert_env_file(
         "PLATFORM_LOGIN_RATE_LIMIT_WINDOW_SECONDS=900\n"
         "AUDIT_FAILED_LOGIN_MAX_PER_WINDOW=5\n"
         "AUDIT_FAILED_LOGIN_WINDOW_SECONDS=60\n"
+        "DEMO_MODE=false\n"
+        "DIAGNOSTIC_RETAKE_COOLDOWN_DAYS=14\n"
     )
     path.write_text(content, encoding="utf-8")
 

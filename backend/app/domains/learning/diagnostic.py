@@ -1,0 +1,767 @@
+"""Baseline diagnostic lifecycle: randomized option order, save/resume, 14-day cooldown, grader, and Stage 2 check."""
+
+from __future__ import annotations
+
+import json
+import random
+import uuid
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+from sqlalchemy import Connection, text
+
+from app.core.config import Settings
+from app.db.session import set_tenant_context
+from app.domains.auth.service import _insert_audit_log
+from app.domains.learning.content_policy import resolve_content_policy
+
+
+STAGE_RANK: dict[str | None, int] = {
+    None: 0,
+    "self_reported": 1,
+    "learning_completed": 2,
+    "assessment_verified": 3,
+    "practically_demonstrated": 4,
+}
+
+
+class ContentUnavailableError(Exception):
+    """Raised when zero eligible questions match the environment content status policy."""
+
+    code = "CONTENT_UNAVAILABLE"
+
+
+class RetakeCooldownError(Exception):
+    """Raised when a student attempts a baseline retake within the 14-day cooldown window."""
+
+    code = "RETAKE_COOLDOWN_ACTIVE"
+
+    def __init__(self, *, next_eligible_at: datetime, retry_after_seconds: int) -> None:
+        self.next_eligible_at = next_eligible_at
+        self.retry_after_seconds = retry_after_seconds
+        super().__init__(
+            f"Baseline diagnostic retake is allowed every 14 days (next eligible: {next_eligible_at.isoformat()})."
+        )
+
+
+class AttemptNotFoundError(Exception):
+    """Raised when a diagnostic attempt does not exist for this student/tenant."""
+
+    code = "ATTEMPT_NOT_FOUND"
+
+
+class AttemptAlreadySubmittedError(Exception):
+    """Raised when mutating or re-submitting an already submitted attempt."""
+
+    code = "ATTEMPT_ALREADY_SUBMITTED"
+
+
+def _compute_pillar_band(*, items_tested: int, score_pct: float) -> str:
+    if items_tested < 3:
+        return "insufficient_items"
+    if score_pct >= 75.0:
+        return "strong_baseline"
+    if score_pct >= 40.0:
+        return "developing"
+    return "needs_foundation"
+
+
+def _compute_signal(score_pct: float) -> str:
+    if score_pct >= 75.0:
+        return "strong"
+    if score_pct >= 40.0:
+        return "developing"
+    return "needs_foundation"
+
+
+def _serialize_questions_for_attempt(
+    conn: Connection,
+    *,
+    question_order_json: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Load attempt questions strictly omitting correct_option_key and explanation."""
+    if not question_order_json:
+        return []
+    q_ids = [str(item["question_id"]) for item in question_order_json]
+    rows = conn.execute(
+        text(
+            """
+            SELECT id, slug, pillar, q_type, difficulty, prompt, options_json, status
+            FROM questions
+            WHERE id = ANY(CAST(:qids AS uuid[]))
+            """
+        ),
+        {"qids": q_ids},
+    ).mappings().all()
+    by_id = {str(r["id"]): r for r in rows}
+
+    serialized: list[dict[str, Any]] = []
+    for entry in question_order_json:
+        qid = str(entry["question_id"])
+        row = by_id.get(qid)
+        if not row:
+            continue
+        opt_map = {o["key"]: o["text"] for o in row["options_json"]}
+        ordered_opts = [
+            {"key": k, "text": opt_map[k]}
+            for k in entry["option_order"]
+            if k in opt_map
+        ]
+        serialized.append(
+            {
+                "question_id": qid,
+                "slug": row["slug"],
+                "pillar": row["pillar"],
+                "q_type": row["q_type"],
+                "difficulty": row["difficulty"],
+                "status": row["status"],
+                "prompt": row["prompt"],
+                "options": ordered_opts,
+            }
+        )
+    return serialized
+
+
+def start_or_resume_diagnostic(
+    conn: Connection,
+    *,
+    settings: Settings,
+    tenant_id: uuid.UUID,
+    student_id: uuid.UUID,
+    track: str = "data_analyst",
+) -> dict[str, Any]:
+    """Resume active in_progress attempt or start a fresh randomized baseline diagnostic."""
+    set_tenant_context(conn, tenant_id)
+    policy = resolve_content_policy(settings)
+
+    active = conn.execute(
+        text(
+            """
+            SELECT id, status, question_order_json, draft_answers_json, content_mode, started_at, last_saved_at
+            FROM diagnostic_attempts
+            WHERE student_id = :uid AND track = :track AND status = 'in_progress'
+            LIMIT 1
+            """
+        ),
+        {"uid": str(student_id), "track": track},
+    ).mappings().first()
+
+    if active:
+        return {
+            "attempt_id": str(active["id"]),
+            "status": active["status"],
+            "track": track,
+            "resumed": True,
+            "draft_content_banner": policy.draft_content_banner or active["content_mode"] == "DRAFT",
+            "started_at": active["started_at"].isoformat(),
+            "last_saved_at": active["last_saved_at"].isoformat(),
+            "draft_answers": dict(active["draft_answers_json"] or {}),
+            "questions": _serialize_questions_for_attempt(
+                conn, question_order_json=list(active["question_order_json"])
+            ),
+        }
+
+    # Check 14-day retake limit
+    last_submitted = conn.execute(
+        text(
+            """
+            SELECT submitted_at
+            FROM diagnostic_attempts
+            WHERE student_id = :uid AND track = :track AND status = 'submitted' AND submitted_at IS NOT NULL
+            ORDER BY submitted_at DESC
+            LIMIT 1
+            """
+        ),
+        {"uid": str(student_id), "track": track},
+    ).scalar_one_or_none()
+
+    now = datetime.now(timezone.utc)
+    cooldown_delta = timedelta(days=settings.diagnostic_retake_cooldown_days)
+    if last_submitted is not None and (last_submitted + cooldown_delta) > now:
+        next_at = last_submitted + cooldown_delta
+        retry_secs = max(1, int((next_at - now).total_seconds()))
+        raise RetakeCooldownError(next_eligible_at=next_at, retry_after_seconds=retry_secs)
+
+    # Fetch eligible questions filtered strictly by content status policy
+    q_rows = conn.execute(
+        text(
+            """
+            SELECT id, options_json
+            FROM questions
+            WHERE track = :track
+              AND status = ANY(CAST(:statuses AS text[]))
+            ORDER BY pillar ASC, difficulty ASC, slug ASC
+            """
+        ),
+        {"track": track, "statuses": list(policy.allowed_statuses)},
+    ).mappings().all()
+
+    if not q_rows:
+        raise ContentUnavailableError("No diagnostic questions are available for the active content policy.")
+
+    rng = random.SystemRandom()
+    order_spec: list[dict[str, Any]] = []
+    for row in q_rows:
+        keys = [str(o["key"]) for o in row["options_json"]]
+        # Guarantee randomized shuffle (never leak author index pattern cleanly)
+        if len(keys) > 1:
+            shuffled = list(keys)
+            rng.shuffle(shuffled)
+            if shuffled == keys:
+                shuffled = keys[1:] + keys[:1]
+        else:
+            shuffled = keys
+        order_spec.append({"question_id": str(row["id"]), "option_order": shuffled})
+
+    attempt_id = uuid.uuid4()
+    row = conn.execute(
+        text(
+            """
+            INSERT INTO diagnostic_attempts (
+                id, tenant_id, student_id, track, status, question_order_json, draft_answers_json, content_mode
+            )
+            VALUES (
+                :id, :tid, :uid, :track, 'in_progress', CAST(:qorder AS jsonb), CAST('{}' AS jsonb), :cmode
+            )
+            RETURNING started_at, last_saved_at
+            """
+        ),
+        {
+            "id": str(attempt_id),
+            "tid": str(tenant_id),
+            "uid": str(student_id),
+            "track": track,
+            "qorder": json.dumps(order_spec),
+            "cmode": policy.content_mode,
+        },
+    ).mappings().one()
+
+    _insert_audit_log(
+        conn,
+        tenant_id=tenant_id,
+        actor_id=student_id,
+        actor_role="student",
+        action="diagnostic_started",
+        reason="baseline_attempt_created",
+        target_type="diagnostic_attempt",
+        target_id=attempt_id,
+        metadata={"question_count": len(order_spec), "content_mode": policy.content_mode},
+    )
+
+    return {
+        "attempt_id": str(attempt_id),
+        "status": "in_progress",
+        "track": track,
+        "resumed": False,
+        "draft_content_banner": policy.draft_content_banner,
+        "started_at": row["started_at"].isoformat(),
+        "last_saved_at": row["last_saved_at"].isoformat(),
+        "draft_answers": {},
+        "questions": _serialize_questions_for_attempt(conn, question_order_json=order_spec),
+    }
+
+
+def get_diagnostic_attempt_view(
+    conn: Connection,
+    *,
+    tenant_id: uuid.UUID,
+    student_id: uuid.UUID,
+    attempt_id: uuid.UUID,
+) -> dict[str, Any]:
+    """Fetch a student's attempt without exposing correct_option_key/explanation while in_progress."""
+    set_tenant_context(conn, tenant_id)
+    attempt = conn.execute(
+        text(
+            """
+            SELECT id, track, status, question_order_json, draft_answers_json, overall_score_pct, pillar_scores_json, content_mode, started_at, last_saved_at, submitted_at
+            FROM diagnostic_attempts
+            WHERE id = :aid AND student_id = :uid
+            """
+        ),
+        {"aid": str(attempt_id), "uid": str(student_id)},
+    ).mappings().first()
+    if not attempt:
+        raise AttemptNotFoundError("Diagnostic attempt not found.")
+
+    base: dict[str, Any] = {
+        "attempt_id": str(attempt["id"]),
+        "track": attempt["track"],
+        "status": attempt["status"],
+        "draft_content_banner": attempt["content_mode"] == "DRAFT",
+        "started_at": attempt["started_at"].isoformat(),
+        "last_saved_at": attempt["last_saved_at"].isoformat(),
+        "submitted_at": attempt["submitted_at"].isoformat() if attempt["submitted_at"] else None,
+        "draft_answers": dict(attempt["draft_answers_json"] or {}),
+        "questions": _serialize_questions_for_attempt(
+            conn, question_order_json=list(attempt["question_order_json"])
+        ),
+    }
+    if attempt["status"] == "submitted":
+        base["overall_score_pct"] = float(attempt["overall_score_pct"] or 0.0)
+        base["pillar_results"] = attempt["pillar_scores_json"]
+    return base
+
+
+def save_diagnostic_draft(
+    conn: Connection,
+    *,
+    tenant_id: uuid.UUID,
+    student_id: uuid.UUID,
+    attempt_id: uuid.UUID,
+    answers: dict[str, str],
+) -> dict[str, Any]:
+    """Persist partial in-progress answers without grading or revealing keys."""
+    set_tenant_context(conn, tenant_id)
+    attempt = conn.execute(
+        text(
+            """
+            SELECT id, status, question_order_json, draft_answers_json
+            FROM diagnostic_attempts
+            WHERE id = :aid AND student_id = :uid
+            FOR UPDATE
+            """
+        ),
+        {"aid": str(attempt_id), "uid": str(student_id)},
+    ).mappings().first()
+
+    if not attempt:
+        raise AttemptNotFoundError("Diagnostic attempt not found.")
+    if attempt["status"] != "in_progress":
+        raise AttemptAlreadySubmittedError("Attempt has already been submitted.")
+
+    allowed_options = {
+        str(e["question_id"]): set(e["option_order"]) for e in attempt["question_order_json"]
+    }
+    merged = dict(attempt["draft_answers_json"] or {})
+    for qid, choice in answers.items():
+        if qid in allowed_options and choice in allowed_options[qid]:
+            merged[qid] = choice
+
+    now = datetime.now(timezone.utc)
+    conn.execute(
+        text(
+            """
+            UPDATE diagnostic_attempts
+            SET draft_answers_json = CAST(:draft AS jsonb),
+                last_saved_at = :now
+            WHERE id = :aid
+            """
+        ),
+        {"draft": json.dumps(merged), "now": now, "aid": str(attempt_id)},
+    )
+    return {
+        "attempt_id": str(attempt_id),
+        "status": "in_progress",
+        "draft_answers": merged,
+        "last_saved_at": now.isoformat(),
+    }
+
+
+def submit_diagnostic_attempt(
+    conn: Connection,
+    *,
+    settings: Settings,
+    tenant_id: uuid.UUID,
+    student_id: uuid.UUID,
+    attempt_id: uuid.UUID,
+    answers: dict[str, str],
+) -> dict[str, Any]:
+    """Grade baseline diagnostic deterministically, write pillar diagnostics & min-3 skill signals (never Stage 2-4)."""
+    del settings  # Attempt already locked content_mode at creation
+    set_tenant_context(conn, tenant_id)
+
+    attempt = conn.execute(
+        text(
+            """
+            SELECT id, track, status, question_order_json, draft_answers_json, content_mode
+            FROM diagnostic_attempts
+            WHERE id = :aid AND student_id = :uid
+            FOR UPDATE
+            """
+        ),
+        {"aid": str(attempt_id), "uid": str(student_id)},
+    ).mappings().first()
+
+    if not attempt:
+        raise AttemptNotFoundError("Diagnostic attempt not found.")
+    if attempt["status"] != "in_progress":
+        raise AttemptAlreadySubmittedError("Attempt has already been submitted.")
+
+    merged_answers = dict(attempt["draft_answers_json"] or {})
+    merged_answers.update({str(k): str(v) for k, v in answers.items()})
+
+    order_spec = list(attempt["question_order_json"])
+    q_ids = [str(item["question_id"]) for item in order_spec]
+
+    q_rows = conn.execute(
+        text(
+            """
+            SELECT id, slug, pillar, correct_option_key, explanation
+            FROM questions
+            WHERE id = ANY(CAST(:qids AS uuid[]))
+            """
+        ),
+        {"qids": q_ids},
+    ).mappings().all()
+    q_by_id = {str(r["id"]): r for r in q_rows}
+
+    qs_rows = conn.execute(
+        text(
+            """
+            SELECT question_id, skill_id
+            FROM question_skills
+            WHERE question_id = ANY(CAST(:qids AS uuid[]))
+            """
+        ),
+        {"qids": q_ids},
+    ).mappings().all()
+    skills_for_question: dict[str, list[uuid.UUID]] = {}
+    for row in qs_rows:
+        skills_for_question.setdefault(str(row["question_id"]), []).append(row["skill_id"])
+
+    now = datetime.now(timezone.utc)
+    pillar_totals: dict[str, list[int]] = {}  # pillar -> [correct, tested]
+    skill_totals: dict[uuid.UUID, list[int]] = {}  # skill_id -> [correct, tested]
+    item_feedback: list[dict[str, Any]] = []
+    total_correct = 0
+
+    for item in order_spec:
+        qid = str(item["question_id"])
+        q = q_by_id[qid]
+        selected = merged_answers.get(qid, "")
+        is_correct = bool(selected) and selected == q["correct_option_key"]
+        if is_correct:
+            total_correct += 1
+
+        p_bucket = pillar_totals.setdefault(q["pillar"], [0, 0])
+        p_bucket[1] += 1
+        if is_correct:
+            p_bucket[0] += 1
+
+        for sid in skills_for_question.get(qid, []):
+            s_bucket = skill_totals.setdefault(sid, [0, 0])
+            s_bucket[1] += 1
+            if is_correct:
+                s_bucket[0] += 1
+
+        conn.execute(
+            text(
+                """
+                INSERT INTO attempt_answers (
+                    id, tenant_id, attempt_id, student_id, question_id, selected_option_key, is_correct, answered_at
+                )
+                VALUES (:id, :tid, :aid, :uid, :qid, :sel, :ok, :now)
+                """
+            ),
+            {
+                "id": str(uuid.uuid4()),
+                "tid": str(tenant_id),
+                "aid": str(attempt_id),
+                "uid": str(student_id),
+                "qid": qid,
+                "sel": selected,
+                "ok": is_correct,
+                "now": now,
+            },
+        )
+        item_feedback.append(
+            {
+                "question_id": qid,
+                "slug": q["slug"],
+                "pillar": q["pillar"],
+                "selected_option_key": selected,
+                "correct_option_key": q["correct_option_key"],
+                "is_correct": is_correct,
+                "explanation": q["explanation"],
+            }
+        )
+
+    total_items = len(order_spec)
+    overall_pct = round((total_correct * 100.0) / total_items, 2) if total_items else 0.0
+
+    # 1. Store provisional pillar-level diagnostics
+    pillar_results: list[dict[str, Any]] = []
+    for pillar, (corr, tested) in sorted(pillar_totals.items()):
+        p_pct = round((corr * 100.0) / tested, 2)
+        band = _compute_pillar_band(items_tested=tested, score_pct=p_pct)
+        conn.execute(
+            text(
+                """
+                INSERT INTO student_pillar_diagnostics (
+                    id, tenant_id, student_id, attempt_id, pillar, items_tested, items_correct, score_pct, provisional_band, recorded_at
+                )
+                VALUES (:id, :tid, :uid, :aid, :pil, :tested, :corr, :pct, :band, :now)
+                """
+            ),
+            {
+                "id": str(uuid.uuid4()),
+                "tid": str(tenant_id),
+                "uid": str(student_id),
+                "aid": str(attempt_id),
+                "pil": pillar,
+                "tested": tested,
+                "corr": corr,
+                "pct": p_pct,
+                "band": band,
+                "now": now,
+            },
+        )
+        pillar_results.append(
+            {
+                "pillar": pillar,
+                "items_tested": tested,
+                "items_correct": corr,
+                "score_pct": p_pct,
+                "provisional_band": band,
+                "is_provisional": True,
+            }
+        )
+
+    # 2. Per-skill diagnostic signals ONLY when >= 3 items tested that skill directly!
+    # Untested (<3 items) skills receive NO row and NO fabricated confidence/stage.
+    # Existing Stages 1-4 are NEVER overwritten or downgraded by baseline diagnostic signals.
+    skills_updated_min3 = 0
+    for sid, (corr, tested) in skill_totals.items():
+        if tested < 3:
+            continue
+        skills_updated_min3 += 1
+        s_pct = round((corr * 100.0) / tested, 2)
+        sig = _compute_signal(s_pct)
+
+        conn.execute(
+            text(
+                """
+                INSERT INTO student_skill_evidence (
+                    id, tenant_id, student_id, skill_id,
+                    stage, confidence,
+                    diagnostic_signal, diagnostic_score_pct, diagnostic_scope,
+                    diagnostic_attempt_id, diagnostic_recorded_at,
+                    source_type, source_id, recorded_at
+                )
+                VALUES (
+                    :id, :tid, :uid, :sid,
+                    NULL, NULL,
+                    :sig, :pct, 'skill_min3',
+                    :aid, :now,
+                    'baseline_diagnostic', :aid, :now
+                )
+                ON CONFLICT (tenant_id, student_id, skill_id) DO UPDATE SET
+                    diagnostic_signal = EXCLUDED.diagnostic_signal,
+                    diagnostic_score_pct = EXCLUDED.diagnostic_score_pct,
+                    diagnostic_scope = EXCLUDED.diagnostic_scope,
+                    diagnostic_attempt_id = EXCLUDED.diagnostic_attempt_id,
+                    diagnostic_recorded_at = EXCLUDED.diagnostic_recorded_at
+                """
+            ),
+            {
+                "id": str(uuid.uuid4()),
+                "tid": str(tenant_id),
+                "uid": str(student_id),
+                "sid": str(sid),
+                "sig": sig,
+                "pct": s_pct,
+                "aid": str(attempt_id),
+                "now": now,
+            },
+        )
+        conn.execute(
+            text(
+                """
+                INSERT INTO evidence_records (
+                    id, tenant_id, student_id, skill_id, stage, diagnostic_signal, source_type, source_id, verifier_type, captured_at
+                )
+                VALUES (:id, :tid, :uid, :sid, NULL, :sig, 'baseline_diagnostic', :aid, 'provisional_diagnostic', :now)
+                """
+            ),
+            {"id": str(uuid.uuid4()), "tid": str(tenant_id), "uid": str(student_id), "sid": str(sid), "sig": sig, "aid": str(attempt_id), "now": now},
+        )
+
+    conn.execute(
+        text(
+            """
+            UPDATE diagnostic_attempts
+            SET status = 'submitted',
+                draft_answers_json = CAST(:draft AS jsonb),
+                overall_score_pct = :pct,
+                pillar_scores_json = CAST(:pillars AS jsonb),
+                submitted_at = :now,
+                last_saved_at = :now
+            WHERE id = :aid
+            """
+        ),
+        {
+            "draft": json.dumps(merged_answers),
+            "pct": overall_pct,
+            "pillars": json.dumps(pillar_results),
+            "now": now,
+            "aid": str(attempt_id),
+        },
+    )
+
+    _insert_audit_log(
+        conn,
+        tenant_id=tenant_id,
+        actor_id=student_id,
+        actor_role="student",
+        action="diagnostic_submitted",
+        reason="baseline_diagnostic_graded",
+        target_type="diagnostic_attempt",
+        target_id=attempt_id,
+        metadata={
+            "overall_score_pct": overall_pct,
+            "items_tested": total_items,
+            "skills_min3_signaled": skills_updated_min3,
+        },
+    )
+
+    return {
+        "attempt_id": str(attempt_id),
+        "status": "submitted",
+        "track": attempt["track"],
+        "is_provisional": True,
+        "draft_content_banner": attempt["content_mode"] == "DRAFT",
+        "overall_score_pct": overall_pct,
+        "items_correct": total_correct,
+        "items_total": total_items,
+        "pillar_results": pillar_results,
+        "skills_min3_signaled": skills_updated_min3,
+        "item_feedback": item_feedback,
+        "submitted_at": now.isoformat(),
+    }
+
+
+def get_diagnostic_history(
+    conn: Connection,
+    *,
+    tenant_id: uuid.UUID,
+    student_id: uuid.UUID,
+) -> list[dict[str, Any]]:
+    """Return full diagnostic attempt history for a student."""
+    set_tenant_context(conn, tenant_id)
+    rows = conn.execute(
+        text(
+            """
+            SELECT id, track, status, overall_score_pct, pillar_scores_json, content_mode, started_at, submitted_at
+            FROM diagnostic_attempts
+            WHERE student_id = :uid
+            ORDER BY started_at DESC
+            """
+        ),
+        {"uid": str(student_id)},
+    ).mappings().all()
+    return [
+        {
+            "attempt_id": str(r["id"]),
+            "track": r["track"],
+            "status": r["status"],
+            "overall_score_pct": float(r["overall_score_pct"]) if r["overall_score_pct"] is not None else None,
+            "pillar_results": r["pillar_scores_json"],
+            "content_mode": r["content_mode"],
+            "started_at": r["started_at"].isoformat(),
+            "submitted_at": r["submitted_at"].isoformat() if r["submitted_at"] else None,
+        }
+        for r in rows
+    ]
+
+
+def complete_learning_check(
+    conn: Connection,
+    *,
+    tenant_id: uuid.UUID,
+    student_id: uuid.UUID,
+    skill_id: uuid.UUID,
+    question_id: uuid.UUID,
+    selected_option_key: str,
+) -> dict[str, Any]:
+    """Verify a short check question before promoting a skill to Stage 2 (learning_completed), never downgrading Stage 3-4."""
+    set_tenant_context(conn, tenant_id)
+    q = conn.execute(
+        text(
+            """
+            SELECT q.correct_option_key, q.explanation
+            FROM questions q
+            JOIN question_skills qs ON qs.question_id = q.id
+            WHERE q.id = :qid AND qs.skill_id = :sid
+            """
+        ),
+        {"qid": str(question_id), "sid": str(skill_id)},
+    ).mappings().first()
+    if not q:
+        raise ValueError("Check question is not mapped to the target skill.")
+
+    existing = conn.execute(
+        text(
+            "SELECT stage, confidence FROM student_skill_evidence WHERE student_id = :uid AND skill_id = :sid"
+        ),
+        {"uid": str(student_id), "sid": str(skill_id)},
+    ).mappings().first()
+    cur_stage = existing["stage"] if existing else None
+
+    if selected_option_key != q["correct_option_key"]:
+        return {
+            "passed": False,
+            "stage": cur_stage,
+            "explanation": q["explanation"],
+        }
+
+    now = datetime.now(timezone.utc)
+    cur_rank = STAGE_RANK.get(cur_stage, 0)
+    if cur_rank >= STAGE_RANK["learning_completed"]:
+        # Preserve higher existing stage (Stage 2, 3, or 4) without downgrade
+        return {
+            "passed": True,
+            "stage": cur_stage,
+            "explanation": q["explanation"],
+        }
+
+    conn.execute(
+        text(
+            """
+            INSERT INTO student_skill_evidence (
+                id, tenant_id, student_id, skill_id, stage, confidence, source_type, source_id, recorded_at
+            )
+            VALUES (:id, :tid, :uid, :sid, 'learning_completed', 0.500, 'learning_check', :qid, :now)
+            ON CONFLICT (tenant_id, student_id, skill_id) DO UPDATE SET
+                stage = 'learning_completed',
+                confidence = GREATEST(COALESCE(student_skill_evidence.confidence, 0), 0.500),
+                source_type = 'learning_check',
+                source_id = EXCLUDED.source_id,
+                recorded_at = EXCLUDED.recorded_at
+            """
+        ),
+        {
+            "id": str(uuid.uuid4()),
+            "tid": str(tenant_id),
+            "uid": str(student_id),
+            "sid": str(skill_id),
+            "qid": str(question_id),
+            "now": now,
+        },
+    )
+    conn.execute(
+        text(
+            """
+            INSERT INTO evidence_records (
+                id, tenant_id, student_id, skill_id, stage, source_type, source_id, verifier_type, captured_at
+            )
+            VALUES (:id, :tid, :uid, :sid, 'learning_completed', 'learning_check', :qid, 'system_rule', :now)
+            """
+        ),
+        {"id": str(uuid.uuid4()), "tid": str(tenant_id), "uid": str(student_id), "sid": str(skill_id), "qid": str(question_id), "now": now},
+    )
+    _insert_audit_log(
+        conn,
+        tenant_id=tenant_id,
+        actor_id=student_id,
+        actor_role="student",
+        action="skill_learning_check_passed",
+        reason="stage_2_learning_completed",
+        target_type="skill",
+        target_id=skill_id,
+        metadata={"question_id": str(question_id)},
+    )
+    return {
+        "passed": True,
+        "stage": "learning_completed",
+        "explanation": q["explanation"],
+    }

@@ -48,14 +48,27 @@
 
 *(Note: `GET /api/v1/student/export` and `POST /api/v1/student/delete-request` are deferred to Phase 6; schema columns `deleted_at` and `retention_until` are created in Phase 1.)*
 
-### Phase 2: Skill Graph, Evidence, Roadmap, Notes, Grounded Mentor
+### Thin Phase 2 (Implemented Backend — Deterministic Core, No LLM)
 | Method & Path | Role | Purpose |
 | :--- | :--- | :--- |
-| `GET /api/v1/student/roadmap` | `student` | Data Analyst skill DAG + student 4-stage evidence state per skill |
-| `GET /api/v1/student/plan/today` | `student` | Deterministic daily plan (`plan_items`) + optional plain-language explanation |
-| `POST /api/v1/student/plan/recompute` | `student` | Triggers orchestrator priority recalculation (`CONTROLLED`) |
+| `GET/PUT /api/v1/student/profile` | `student` | Consent-gated track goal (`data_analyst`) & `daily_minutes_budget` (`15..60`, no free-text cohort) |
+| `POST /api/v1/student/diagnostic/start` | `student` | Starts or resumes `in_progress` diagnostic (14-day retake limit = `429 Retry-After`; omits `correct_option_key`/`explanation`; randomized options; sets `draft_content_banner`) |
+| `GET /api/v1/student/diagnostic/history` | `student` | Returns full baseline diagnostic attempt history |
+| `GET /api/v1/student/diagnostic/{attempt_id}` | `student` | Loads attempt questions + saved draft answers (post-submit includes explanations only after submission) |
+| `PATCH /api/v1/student/diagnostic/{attempt_id}/save` | `student` | Saves partial answers in-progress without grading |
+| `POST /api/v1/student/diagnostic/{attempt_id}/submit` | `student` | Deterministic grader -> stores provisional pillar bands & qualifying `>=3`-item skill signals (`DRAFT` gated in prod) |
+| `GET /api/v1/student/roadmap` | `student` | Topological Data Analyst skill DAG (`48` skills in dev/demo; `APPROVED` only in prod) with Stage `0..4` (`not_tested` = Stage 0, `confidence=null`) |
+| `GET/POST /api/v1/student/plan/today` & `/plan/recompute` | `student` | Deterministic `<= 4`-item daily plan fitting budget with human-readable `reason_text` (supersedes stale cached `DRAFT` plans in production) |
+| `POST /api/v1/student/skills/{skill_id}/complete-learning` | `student` | Promotes skill to Stage 2 (`learning_completed`) only after passing a deterministic comprehension check question |
+| `POST/GET /api/v1/university/departments` | `university_admin` (write) / `university_*` (read) | Admin-controlled department list inside tenant |
+| `POST/GET /api/v1/university/batches` | `university_admin` (write) / `university_*` (read) | Admin-controlled batch list inside tenant |
+| `PATCH /api/v1/university/assignments` | `university_admin` | Assigns verified student to controlled `department_id` / `batch_id` (audit-logged) |
+| `GET /api/v1/university/analytics` | `university_admin`, `university_staff` | Aggregate-only cohort analytics (`n < 5` suppression + complementary differencing suppression; **zero per-student endpoints**) |
+
+### Phase 2B (Deferred): Notes, Grounded Mentor, Outbox & Content Flags
+| Method & Path | Role | Purpose |
+| :--- | :--- | :--- |
 | `GET /api/v1/student/skills/{skill_id}/note` | `student` | Fetches human-approved 1-page note + curated resources |
-| `POST /api/v1/student/resources/{id}/complete` | `student` | Records learning completion (updates Stage 2 evidence) |
 | `POST /api/v1/student/content-flags` | `student` | Flags note/question inaccuracies for Super Admin QA |
 | `POST /api/v1/student/mentor/ask` | `student` | Grounded Q&A over student DB records + approved notes (returns citations) |
 | `GET /api/v1/student/activity` | `student` | Readable feed from `agent_runs` + `audit_logs` |

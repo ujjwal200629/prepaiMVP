@@ -59,6 +59,9 @@ class Settings(BaseSettings):
     audit_failed_login_max_per_window: int = 5
     audit_failed_login_window_seconds: int = 60
 
+    demo_mode: bool = False
+    diagnostic_retake_cooldown_days: int = 14
+
     @property
     def effective_cookie_secure(self) -> bool:
         """Always require Secure cookies outside local development."""
