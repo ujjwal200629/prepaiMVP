@@ -61,6 +61,8 @@ class Settings(BaseSettings):
 
     demo_mode: bool = False
     diagnostic_retake_cooldown_days: int = 14
+    learning_check_max_attempts: int = 3
+    learning_check_retry_cooldown_minutes: int = 15
 
     @property
     def effective_cookie_secure(self) -> bool:

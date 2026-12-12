@@ -12,14 +12,17 @@ from sqlalchemy import create_engine, text
 from app.core.config import get_settings
 from app.core.security import hash_password
 from app.db.session import set_tenant_context
+from app.domains.catalog.approval import approve_catalog_items
 from app.domains.catalog.loader import sync_catalog_to_db
 from app.domains.learning.diagnostic import (
     AttemptAlreadySubmittedError,
     ContentUnavailableError,
+    LearningCheckCooldownError,
     RetakeCooldownError,
     complete_learning_check,
     get_diagnostic_attempt_view,
     get_diagnostic_history,
+    get_skill_check_item,
     save_diagnostic_draft,
     start_or_resume_diagnostic,
     submit_diagnostic_attempt,
@@ -57,6 +60,7 @@ def _cleanup_tenant(migrator_engine, tid: uuid.UUID) -> None:
         set_tenant_context(conn, tid)
         for tbl in (
             "audit_logs",
+            "skill_check_attempts",
             "daily_plan_items",
             "daily_plans",
             "evidence_records",
@@ -238,8 +242,8 @@ def test_baseline_diagnostic_pillar_and_min3_rules_never_set_learning_completed_
         migrator_engine.dispose()
 
 
-def test_retake_14_day_cooldown_history_never_downgrades_and_stage2_requires_check() -> None:
-    """Enforces 14-day retake limit, keeps history, never downgrades Stages 2-3, and gates Stage 2 behind a check question."""
+def test_retake_14_day_cooldown_history_never_downgrades_and_stage2_requires_separate_check_bank() -> None:
+    """Enforces 14-day retake limit, keeps history, never downgrades Stages 2-3, rejects diag Qs, enforces cooldown & records method."""
     settings = get_settings().model_copy(update={"app_env": "development"})
     migrator_engine = create_engine(settings.migration_database_url, future=True)
     app_engine = create_engine(settings.database_url, future=True)
@@ -247,49 +251,119 @@ def test_retake_14_day_cooldown_history_never_downgrades_and_stage2_requires_che
     tid, uid = _seed_tenant_and_student(migrator_engine)
 
     try:
-        # 1. Stage 2 learning_completed requires passing check question (wrong answer stays Stage 0)
+        # 1. Fetch separate Stage 2 check item & prove diagnostic questions CANNOT be used as check items
         with migrator_engine.connect() as conn:
-            q_row = conn.execute(
+            diag_row = conn.execute(
                 text(
-                    "SELECT q.id AS qid, qs.skill_id AS sid, q.correct_option_key AS ans "
+                    "SELECT q.id AS diag_qid, qs.skill_id AS sid, q.correct_option_key AS ans "
                     "FROM questions q JOIN question_skills qs ON qs.question_id = q.id "
                     "WHERE q.slug = 'q_sql_where_and_or'"
                 )
             ).mappings().one()
-        wrong_key = "b" if q_row["ans"] != "b" else "c"
+            chk_row = conn.execute(
+                text("SELECT id AS chk_id, correct_option_key AS ans FROM skill_check_items WHERE skill_id = :sid ORDER BY slug LIMIT 1"),
+                {"sid": str(diag_row["sid"])},
+            ).mappings().one()
+
+        with pytest.raises(ValueError):
+            with app_engine.begin() as conn:
+                complete_learning_check(
+                    conn,
+                    settings=settings,
+                    tenant_id=tid,
+                    student_id=uid,
+                    skill_id=diag_row["sid"],
+                    check_item_id=diag_row["diag_qid"],
+                    selected_option_key=diag_row["ans"],
+                )
 
         with app_engine.begin() as conn:
-            fail_chk = complete_learning_check(
+            fetched = get_skill_check_item(
                 conn,
+                settings=settings,
                 tenant_id=tid,
                 student_id=uid,
-                skill_id=q_row["sid"],
-                question_id=q_row["qid"],
-                selected_option_key=wrong_key,
+                skill_id=diag_row["sid"],
             )
-        assert fail_chk["passed"] is False
-        assert fail_chk["stage"] is None
+        assert "correct_option_key" not in fetched
+        assert "explanation" not in fetched
+        assert fetched["attempts_remaining"] == settings.learning_check_max_attempts
+
+        # Fail max_attempts (3) times -> next attempt blocked by short retry cooldown!
+        wrong_key = "b" if chk_row["ans"] != "b" else "c"
+        for _ in range(settings.learning_check_max_attempts):
+            with app_engine.begin() as conn:
+                fail_chk = complete_learning_check(
+                    conn,
+                    settings=settings,
+                    tenant_id=tid,
+                    student_id=uid,
+                    skill_id=diag_row["sid"],
+                    check_item_id=chk_row["chk_id"],
+                    selected_option_key=wrong_key,
+                )
+            assert fail_chk["passed"] is False
+            assert fail_chk["stage"] is None
+
+        with pytest.raises(LearningCheckCooldownError):
+            with app_engine.begin() as conn:
+                complete_learning_check(
+                    conn,
+                    settings=settings,
+                    tenant_id=tid,
+                    student_id=uid,
+                    skill_id=diag_row["sid"],
+                    check_item_id=chk_row["chk_id"],
+                    selected_option_key=chk_row["ans"],
+                )
+
+        # Backdate recent check failure timestamps past retry cooldown -> retry passes and records stage2_method='check_passed'!
+        with migrator_engine.begin() as conn:
+            set_tenant_context(conn, tid)
+            conn.execute(
+                text("UPDATE skill_check_attempts SET attempted_at = :past WHERE student_id = :uid"),
+                {
+                    "past": datetime.now(timezone.utc) - timedelta(minutes=settings.learning_check_retry_cooldown_minutes + 2),
+                    "uid": str(uid),
+                },
+            )
 
         with app_engine.begin() as conn:
             ok_chk = complete_learning_check(
                 conn,
+                settings=settings,
                 tenant_id=tid,
                 student_id=uid,
-                skill_id=q_row["sid"],
-                question_id=q_row["qid"],
-                selected_option_key=q_row["ans"],
+                skill_id=diag_row["sid"],
+                check_item_id=chk_row["chk_id"],
+                selected_option_key=chk_row["ans"],
             )
         assert ok_chk["passed"] is True
         assert ok_chk["stage"] == "learning_completed"
+        assert ok_chk["stage2_method"] == "check_passed"
 
-        # 2. Seed an assessment_verified Stage 3 skill under migrator
+        # Verify stage2_method stored on both student_skill_evidence and evidence_records
+        with app_engine.connect() as conn:
+            set_tenant_context(conn, tid)
+            sse_row = conn.execute(
+                text("SELECT stage, stage2_method FROM student_skill_evidence WHERE student_id = :uid AND skill_id = :sid"),
+                {"uid": str(uid), "sid": str(diag_row["sid"])},
+            ).mappings().one()
+            er_row = conn.execute(
+                text("SELECT stage, stage2_method, source_type FROM evidence_records WHERE student_id = :uid AND skill_id = :sid ORDER BY captured_at DESC LIMIT 1"),
+                {"uid": str(uid), "sid": str(diag_row["sid"])},
+            ).mappings().one()
+        assert sse_row["stage"] == "learning_completed" and sse_row["stage2_method"] == "check_passed"
+        assert er_row["stage"] == "learning_completed" and er_row["stage2_method"] == "check_passed"
+
+        # 2. Seed an assessment_verified Stage 3 skill under migrator (reached via 'other' prior/external stage or Stage 3 directly)
         with migrator_engine.begin() as conn:
             verified_sid = conn.execute(text("SELECT id FROM skills WHERE slug = 'sql_null_handling'")).scalar_one()
             set_tenant_context(conn, tid)
             conn.execute(
                 text(
-                    "INSERT INTO student_skill_evidence (id, tenant_id, student_id, skill_id, stage, confidence, source_type) "
-                    "VALUES (:id, :tid, :uid, :sid, 'assessment_verified', 0.880, 'verified_assessment')"
+                    "INSERT INTO student_skill_evidence (id, tenant_id, student_id, skill_id, stage, stage2_method, confidence, source_type) "
+                    "VALUES (:id, :tid, :uid, :sid, 'assessment_verified', 'other', 0.880, 'verified_assessment')"
                 ),
                 {"id": str(uuid.uuid4()), "tid": str(tid), "uid": str(uid), "sid": str(verified_sid)},
             )
@@ -338,7 +412,7 @@ def test_retake_14_day_cooldown_history_never_downgrades_and_stage2_requires_che
                 {"uid": str(uid)},
             ).mappings().all()
             by_sid = {r["skill_id"]: r for r in s_rows}
-        assert by_sid[q_row["sid"]]["stage"] == "learning_completed"
+        assert by_sid[diag_row["sid"]]["stage"] == "learning_completed"
         assert by_sid[verified_sid]["stage"] == "assessment_verified"
         assert float(by_sid[verified_sid]["confidence"]) == 0.88
     finally:
@@ -369,11 +443,17 @@ def test_draft_content_gating_production_vs_dev_and_demo_mode() -> None:
         assert demo_attempt["draft_content_banner"] is True
         assert len(demo_attempt["questions"]) == 24
 
-        # Clear demo attempt & approve 1 question -> production serves strictly that 1 APPROVED question with banner=False
+        # Clear demo attempt & approve 1 question via migrator approval helper -> production serves strictly that 1 APPROVED question with banner=False
         with migrator_engine.begin() as conn:
             set_tenant_context(conn, tid)
             conn.execute(text("DELETE FROM diagnostic_attempts WHERE tenant_id = :tid"), {"tid": str(tid)})
-            conn.execute(text("UPDATE questions SET status = 'APPROVED' WHERE slug = 'q_sql_where_and_or'"))
+        approve_catalog_items(
+            migrator_engine,
+            item_type="question",
+            slugs=["q_sql_where_and_or"],
+            reviewer="Test Reviewer",
+            review_date=datetime.now(timezone.utc).date(),
+        )
 
         with app_engine.begin() as conn:
             prod_attempt = start_or_resume_diagnostic(conn, settings=prod_settings, tenant_id=tid, student_id=uid)
@@ -383,7 +463,12 @@ def test_draft_content_gating_production_vs_dev_and_demo_mode() -> None:
     finally:
         # Restore question status back to DRAFT
         with migrator_engine.begin() as conn:
-            conn.execute(text("UPDATE questions SET status = 'DRAFT' WHERE slug = 'q_sql_where_and_or'"))
+            conn.execute(
+                text(
+                    "UPDATE questions SET status = 'DRAFT', approved_by = NULL, approved_at = NULL, approved_content_sha256 = NULL "
+                    "WHERE slug = 'q_sql_where_and_or'"
+                )
+            )
         _cleanup_tenant(migrator_engine, tid)
         app_engine.dispose()
         migrator_engine.dispose()

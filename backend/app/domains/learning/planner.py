@@ -189,7 +189,7 @@ def compute_student_roadmap_and_gaps(
     ev_rows = conn.execute(
         text(
             """
-            SELECT skill_id, stage, confidence, diagnostic_signal, diagnostic_score_pct, diagnostic_scope, diagnostic_recorded_at
+            SELECT skill_id, stage, stage2_method, confidence, diagnostic_signal, diagnostic_score_pct, diagnostic_scope, diagnostic_recorded_at
             FROM student_skill_evidence
             WHERE student_id = :uid
             """
@@ -295,6 +295,7 @@ def compute_student_roadmap_and_gaps(
             "stage": stage_num,
             "stage_code": ev["stage"] if ev else None,
             "stage_label": STAGE_LABELS[stage_num],
+            "stage2_method": ev["stage2_method"] if ev else None,
             "confidence": float(ev["confidence"]) if (ev and ev["confidence"] is not None) else None,
             "diagnostic_estimate": diag_estimate,
             "pillar_provisional": p_info,

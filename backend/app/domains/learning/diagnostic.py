@@ -56,6 +56,28 @@ class AttemptAlreadySubmittedError(Exception):
     code = "ATTEMPT_ALREADY_SUBMITTED"
 
 
+class LearningCheckCooldownError(Exception):
+    """Raised when Stage 2 comprehension check attempts exceed the limit within the short retry cooldown."""
+
+    code = "LEARNING_CHECK_COOLDOWN_ACTIVE"
+
+    def __init__(
+        self,
+        *,
+        next_eligible_at: datetime,
+        retry_after_seconds: int,
+        attempts_used: int,
+        max_attempts: int,
+    ) -> None:
+        self.next_eligible_at = next_eligible_at
+        self.retry_after_seconds = retry_after_seconds
+        self.attempts_used = attempts_used
+        self.max_attempts = max_attempts
+        super().__init__(
+            f"Stage 2 check limit ({max_attempts} attempts) reached; retry allowed after {next_eligible_at.isoformat()}."
+        )
+
+
 def _compute_pillar_band(*, items_tested: int, score_pct: float) -> str:
     if items_tested < 3:
         return "insufficient_items"
@@ -664,65 +686,246 @@ def get_diagnostic_history(
     ]
 
 
-def complete_learning_check(
+def _get_check_attempt_state(
     conn: Connection,
     *,
+    settings: Settings,
+    student_id: uuid.UUID,
+    skill_id: uuid.UUID,
+) -> dict[str, int]:
+    """Evaluate recent Stage 2 check attempt limits and short retry cooldown cleanly."""
+    rows = conn.execute(
+        text(
+            """
+            SELECT passed, attempted_at
+            FROM skill_check_attempts
+            WHERE student_id = :uid AND skill_id = :sid
+            ORDER BY attempted_at DESC
+            LIMIT 25
+            """
+        ),
+        {"uid": str(student_id), "sid": str(skill_id)},
+    ).mappings().all()
+
+    consecutive_fails = 0
+    for row in rows:
+        if row["passed"]:
+            break
+        consecutive_fails += 1
+
+    max_attempts = int(settings.learning_check_max_attempts)
+    cooldown_delta = timedelta(minutes=int(settings.learning_check_retry_cooldown_minutes))
+    now = datetime.now(timezone.utc)
+
+    if consecutive_fails > 0 and consecutive_fails % max_attempts == 0:
+        latest_fail_at = rows[0]["attempted_at"]
+        next_at = latest_fail_at + cooldown_delta
+        if next_at > now:
+            retry_secs = max(1, int((next_at - now).total_seconds()))
+            raise LearningCheckCooldownError(
+                next_eligible_at=next_at,
+                retry_after_seconds=retry_secs,
+                attempts_used=max_attempts,
+                max_attempts=max_attempts,
+            )
+
+    used_in_batch = consecutive_fails % max_attempts
+    return {
+        "attempts_used": used_in_batch,
+        "max_attempts": max_attempts,
+        "attempts_remaining": max_attempts - used_in_batch,
+    }
+
+
+def get_skill_check_item(
+    conn: Connection,
+    *,
+    settings: Settings,
     tenant_id: uuid.UUID,
     student_id: uuid.UUID,
     skill_id: uuid.UUID,
-    question_id: uuid.UUID,
-    selected_option_key: str,
 ) -> dict[str, Any]:
-    """Verify a short check question before promoting a skill to Stage 2 (learning_completed), never downgrading Stage 3-4."""
+    """Serve one Stage 2 check item from the separate skill_check_items bank (hiding answer & explanation)."""
     set_tenant_context(conn, tenant_id)
-    q = conn.execute(
+    policy = resolve_content_policy(settings)
+    attempt_state = _get_check_attempt_state(
+        conn, settings=settings, student_id=student_id, skill_id=skill_id
+    )
+
+    items = conn.execute(
         text(
             """
-            SELECT q.correct_option_key, q.explanation
-            FROM questions q
-            JOIN question_skills qs ON qs.question_id = q.id
-            WHERE q.id = :qid AND qs.skill_id = :sid
+            SELECT id, slug, prompt, options_json, difficulty, status
+            FROM skill_check_items
+            WHERE skill_id = :sid AND status = ANY(CAST(:statuses AS text[]))
+            ORDER BY difficulty ASC, slug ASC
             """
         ),
-        {"qid": str(question_id), "sid": str(skill_id)},
+        {"sid": str(skill_id), "statuses": list(policy.allowed_statuses)},
+    ).mappings().all()
+
+    if not items:
+        raise ContentUnavailableError(
+            "No Stage 2 comprehension check items are available for this skill under active content policy."
+        )
+
+    attempted_ids = list(
+        conn.execute(
+            text(
+                """
+                SELECT check_item_id
+                FROM skill_check_attempts
+                WHERE student_id = :uid AND skill_id = :sid
+                ORDER BY attempted_at DESC
+                LIMIT 10
+                """
+            ),
+            {"uid": str(student_id), "sid": str(skill_id)},
+        ).scalars().all()
+    )
+    attempted_set = set(attempted_ids)
+    chosen = next((it for it in items if it["id"] not in attempted_set), items[0])
+
+    opts = [{"key": o["key"], "text": o["text"]} for o in chosen["options_json"]]
+    random.SystemRandom().shuffle(opts)
+
+    return {
+        "skill_id": str(skill_id),
+        "draft_content_banner": policy.draft_content_banner or chosen["status"] == "DRAFT",
+        **attempt_state,
+        "check_item": {
+            "check_item_id": str(chosen["id"]),
+            "slug": chosen["slug"],
+            "difficulty": int(chosen["difficulty"]),
+            "status": chosen["status"],
+            "prompt": chosen["prompt"],
+            "options": opts,
+        },
+    }
+
+
+def complete_learning_check(
+    conn: Connection,
+    *,
+    settings: Settings,
+    tenant_id: uuid.UUID,
+    student_id: uuid.UUID,
+    skill_id: uuid.UUID,
+    check_item_id: uuid.UUID,
+    selected_option_key: str,
+) -> dict[str, Any]:
+    """Verify a separate Stage 2 check item before promoting a skill to learning_completed (never reuses diagnostic questions)."""
+    set_tenant_context(conn, tenant_id)
+    policy = resolve_content_policy(settings)
+    _get_check_attempt_state(
+        conn, settings=settings, student_id=student_id, skill_id=skill_id
+    )
+
+    chk = conn.execute(
+        text(
+            """
+            SELECT correct_option_key, explanation
+            FROM skill_check_items
+            WHERE id = :cid
+              AND skill_id = :sid
+              AND status = ANY(CAST(:statuses AS text[]))
+            """
+        ),
+        {
+            "cid": str(check_item_id),
+            "sid": str(skill_id),
+            "statuses": list(policy.allowed_statuses),
+        },
     ).mappings().first()
-    if not q:
-        raise ValueError("Check question is not mapped to the target skill.")
+    if not chk:
+        raise ValueError(
+            "Check item is not available for the target skill in the separate Stage 2 check bank."
+        )
+
+    passed = selected_option_key == chk["correct_option_key"]
+    now = datetime.now(timezone.utc)
+
+    conn.execute(
+        text(
+            """
+            INSERT INTO skill_check_attempts (
+                id, tenant_id, student_id, skill_id, check_item_id, selected_option_key, passed, attempted_at
+            )
+            VALUES (:id, :tid, :uid, :sid, :cid, :sel, :passed, :now)
+            """
+        ),
+        {
+            "id": str(uuid.uuid4()),
+            "tid": str(tenant_id),
+            "uid": str(student_id),
+            "sid": str(skill_id),
+            "cid": str(check_item_id),
+            "sel": selected_option_key,
+            "passed": passed,
+            "now": now,
+        },
+    )
 
     existing = conn.execute(
         text(
-            "SELECT stage, confidence FROM student_skill_evidence WHERE student_id = :uid AND skill_id = :sid"
+            "SELECT stage, stage2_method, confidence FROM student_skill_evidence WHERE student_id = :uid AND skill_id = :sid"
         ),
         {"uid": str(student_id), "sid": str(skill_id)},
     ).mappings().first()
     cur_stage = existing["stage"] if existing else None
+    cur_method = existing["stage2_method"] if existing else None
 
-    if selected_option_key != q["correct_option_key"]:
+    if not passed:
+        _insert_audit_log(
+            conn,
+            tenant_id=tenant_id,
+            actor_id=student_id,
+            actor_role="student",
+            action="skill_learning_check_failed",
+            reason="stage_2_check_incorrect",
+            target_type="skill",
+            target_id=skill_id,
+            metadata={"check_item_id": str(check_item_id)},
+        )
+        try:
+            post_state = _get_check_attempt_state(
+                conn, settings=settings, student_id=student_id, skill_id=skill_id
+            )
+            remaining = post_state["attempts_remaining"]
+            cooldown_secs = 0
+        except LearningCheckCooldownError as exc:
+            remaining = 0
+            cooldown_secs = exc.retry_after_seconds
+
         return {
             "passed": False,
             "stage": cur_stage,
-            "explanation": q["explanation"],
+            "stage2_method": cur_method,
+            "explanation": chk["explanation"],
+            "attempts_remaining": remaining,
+            "retry_cooldown_seconds": cooldown_secs,
         }
 
-    now = datetime.now(timezone.utc)
     cur_rank = STAGE_RANK.get(cur_stage, 0)
     if cur_rank >= STAGE_RANK["learning_completed"]:
         # Preserve higher existing stage (Stage 2, 3, or 4) without downgrade
         return {
             "passed": True,
             "stage": cur_stage,
-            "explanation": q["explanation"],
+            "stage2_method": cur_method or "other",
+            "explanation": chk["explanation"],
         }
 
     conn.execute(
         text(
             """
             INSERT INTO student_skill_evidence (
-                id, tenant_id, student_id, skill_id, stage, confidence, source_type, source_id, recorded_at
+                id, tenant_id, student_id, skill_id, stage, stage2_method, confidence, source_type, source_id, recorded_at
             )
-            VALUES (:id, :tid, :uid, :sid, 'learning_completed', 0.500, 'learning_check', :qid, :now)
+            VALUES (:id, :tid, :uid, :sid, 'learning_completed', 'check_passed', 0.500, 'learning_check', :cid, :now)
             ON CONFLICT (tenant_id, student_id, skill_id) DO UPDATE SET
                 stage = 'learning_completed',
+                stage2_method = 'check_passed',
                 confidence = GREATEST(COALESCE(student_skill_evidence.confidence, 0), 0.500),
                 source_type = 'learning_check',
                 source_id = EXCLUDED.source_id,
@@ -734,7 +937,7 @@ def complete_learning_check(
             "tid": str(tenant_id),
             "uid": str(student_id),
             "sid": str(skill_id),
-            "qid": str(question_id),
+            "cid": str(check_item_id),
             "now": now,
         },
     )
@@ -742,12 +945,19 @@ def complete_learning_check(
         text(
             """
             INSERT INTO evidence_records (
-                id, tenant_id, student_id, skill_id, stage, source_type, source_id, verifier_type, captured_at
+                id, tenant_id, student_id, skill_id, stage, stage2_method, source_type, source_id, verifier_type, captured_at
             )
-            VALUES (:id, :tid, :uid, :sid, 'learning_completed', 'learning_check', :qid, 'system_rule', :now)
+            VALUES (:id, :tid, :uid, :sid, 'learning_completed', 'check_passed', 'learning_check', :cid, 'system_rule', :now)
             """
         ),
-        {"id": str(uuid.uuid4()), "tid": str(tenant_id), "uid": str(student_id), "sid": str(skill_id), "qid": str(question_id), "now": now},
+        {
+            "id": str(uuid.uuid4()),
+            "tid": str(tenant_id),
+            "uid": str(student_id),
+            "sid": str(skill_id),
+            "cid": str(check_item_id),
+            "now": now,
+        },
     )
     _insert_audit_log(
         conn,
@@ -758,10 +968,11 @@ def complete_learning_check(
         reason="stage_2_learning_completed",
         target_type="skill",
         target_id=skill_id,
-        metadata={"question_id": str(question_id)},
+        metadata={"check_item_id": str(check_item_id), "stage2_method": "check_passed"},
     )
     return {
         "passed": True,
         "stage": "learning_completed",
-        "explanation": q["explanation"],
+        "stage2_method": "check_passed",
+        "explanation": chk["explanation"],
     }

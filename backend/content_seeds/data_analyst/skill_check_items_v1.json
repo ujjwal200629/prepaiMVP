@@ -1,0 +1,1538 @@
+[
+  {
+    "slug": "chk_excel_data_types_1",
+    "skill_slug": "excel_data_types",
+    "prompt": "A numeric ID column displays a small green triangle with values left-aligned in Excel. What usually causes SUM() on this range to return 0?",
+    "options": [
+      {"key": "a", "text": "The numbers are stored as text strings rather than numeric values"},
+      {"key": "b", "text": "The column width is too narrow for the font size"},
+      {"key": "c", "text": "SUM() ignores integers above 100"},
+      {"key": "d", "text": "Freeze Panes locks numeric cells"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 1,
+    "explanation": "SUM() skips text-formatted strings inside ranges, so text-stored numbers evaluate to 0 until coerced back to numbers.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_excel_data_types_2",
+    "skill_slug": "excel_data_types",
+    "prompt": "Why does importing leading-zero postal codes like '011001' as general numbers break downstream matching?",
+    "options": [
+      {"key": "a", "text": "General number parsing drops leading zeros, turning '011001' into 11001"},
+      {"key": "b", "text": "Excel encrypts six-digit postal codes"},
+      {"key": "c", "text": "Leading zeros cannot be stored as text in spreadsheets"},
+      {"key": "d", "text": "PivotTables automatically round six-digit codes"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 1,
+    "explanation": "Identifiers with meaningful leading zeros should be stored as text so spreadsheets preserve all characters cleanly.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_excel_cleaning_trim_1",
+    "skill_slug": "excel_cleaning_trim",
+    "prompt": "Which Excel function specifically removes non-printing ASCII control characters (codes 0 to 31) from pasted text?",
+    "options": [
+      {"key": "a", "text": "CLEAN()"},
+      {"key": "b", "text": "ROUND()"},
+      {"key": "c", "text": "COUNTIF()"},
+      {"key": "d", "text": "LEN()"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 1,
+    "explanation": "CLEAN() removes non-printable control characters, whereas TRIM() strips extra spaces.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_excel_cleaning_trim_2",
+    "skill_slug": "excel_cleaning_trim",
+    "prompt": "After running TRIM(\"  Data   Ops  \"), how many characters remain in the cleaned string?",
+    "options": [
+      {"key": "a", "text": "8"},
+      {"key": "b", "text": "7"},
+      {"key": "c", "text": "10"},
+      {"key": "d", "text": "12"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 2,
+    "explanation": "TRIM converts \"  Data   Ops  \" into \"Data Ops\" (4 + 1 + 3 = 8 characters), keeping a single space between words.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_excel_basic_formulas_1",
+    "skill_slug": "excel_basic_formulas",
+    "prompt": "When using SUMIFS(sum_range, criteria_range1, criteria1), which rule must all range arguments obey?",
+    "options": [
+      {"key": "a", "text": "Every criteria_range must have the exact same row/column dimensions as sum_range"},
+      {"key": "b", "text": "All criteria must be numeric only"},
+      {"key": "c", "text": "The sum_range argument comes last"},
+      {"key": "d", "text": "Blank rows inside criteria_range cause an immediate #REF! error"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 1,
+    "explanation": "Mismatched dimensions between sum_range and criteria ranges produce #VALUE! in SUMIFS.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_excel_basic_formulas_2",
+    "skill_slug": "excel_basic_formulas",
+    "prompt": "How does AVERAGE(A2:A5) differ from SUM(A2:A5)/4 when one of the four cells in A2:A5 is empty?",
+    "options": [
+      {"key": "a", "text": "AVERAGE divides only by the 3 non-empty numeric cells; dividing SUM by 4 treats the empty cell as 0"},
+      {"key": "b", "text": "Both produce identical values in all cases"},
+      {"key": "c", "text": "AVERAGE skips rows containing negative numbers"},
+      {"key": "d", "text": "SUM/4 omits positive values over 100"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 2,
+    "explanation": "Empty cells are excluded from the denominator in AVERAGE(), whereas hardcoding /4 effectively counts blanks as zero.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_excel_conditional_logic_1",
+    "skill_slug": "excel_conditional_logic",
+    "prompt": "What does =AND(10>5, 3>8) return in Excel?",
+    "options": [
+      {"key": "a", "text": "FALSE"},
+      {"key": "b", "text": "TRUE"},
+      {"key": "c", "text": "1"},
+      {"key": "d", "text": "#NAME?"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 1,
+    "explanation": "AND returns TRUE only when every condition evaluates to TRUE; since 3>8 is FALSE, the result is FALSE.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_excel_conditional_logic_2",
+    "skill_slug": "excel_conditional_logic",
+    "prompt": "When writing a tiered bonus formula with IFS(), why should threshold rules be ordered carefully from highest to lowest (or lowest to highest without gaps)?",
+    "options": [
+      {"key": "a", "text": "IFS evaluates tests sequentially and returns the result for the very first condition that matches TRUE"},
+      {"key": "b", "text": "IFS returns the average of all matching branches"},
+      {"key": "c", "text": "IFS ignores decimal values unless sorted alphabetically"},
+      {"key": "d", "text": "IFS evaluates only the last condition in the argument list"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 2,
+    "explanation": "Because IFS stops at the first TRUE condition, an overly broad lower threshold placed first would swallow higher tiers.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_excel_lookup_xlookup_1",
+    "skill_slug": "excel_lookup_xlookup",
+    "prompt": "In XLOOKUP(lookup_value, lookup_array, return_array, [if_not_found]), what does setting the fourth argument to \"Unmapped\" achieve?",
+    "options": [
+      {"key": "a", "text": "Returns \"Unmapped\" gracefully instead of #N/A when the key is missing"},
+      {"key": "b", "text": "Sorts return_array alphabetically"},
+      {"key": "c", "text": "Forces an approximate wildcard search"},
+      {"key": "d", "text": "Locks lookup_array against edits"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 1,
+    "explanation": "XLOOKUP has a built-in if_not_found parameter, replacing noisy nested IFERROR wrappers.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_excel_lookup_xlookup_2",
+    "skill_slug": "excel_lookup_xlookup",
+    "prompt": "Can XLOOKUP look up a key in Column D and return a matching label stored to the left in Column A?",
+    "options": [
+      {"key": "a", "text": "Yes, because lookup_array and return_array are passed independently"},
+      {"key": "b", "text": "No, return_array must always lie to the right of lookup_array"},
+      {"key": "c", "text": "Only if the workbook is saved as CSV"},
+      {"key": "d", "text": "Only when lookup_array is sorted ascending"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 1,
+    "explanation": "Unlike VLOOKUP, XLOOKUP decouples lookup_array and return_array so leftward lookups work naturally.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_excel_date_time_calc_1",
+    "skill_slug": "excel_date_time_calc",
+    "prompt": "If cell A2 holds the Excel date 2026-03-01 and B2 holds 2026-03-11, what does =B2-A2 compute?",
+    "options": [
+      {"key": "a", "text": "10 (the elapsed day count between the two serial dates)"},
+      {"key": "b", "text": "A #VALUE! error unless DATEDIF is used"},
+      {"key": "c", "text": "10 hours"},
+      {"key": "d", "text": "0.10 months"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 1,
+    "explanation": "Excel stores calendar dates as whole serial day numbers, so subtracting two valid dates yields exact day differences.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_excel_date_time_calc_2",
+    "skill_slug": "excel_date_time_calc",
+    "prompt": "Which Excel function returns the last calendar day of the month N months away from start_date?",
+    "options": [
+      {"key": "a", "text": "EOMONTH(start_date, months)"},
+      {"key": "b", "text": "WEEKDAY(start_date)"},
+      {"key": "c", "text": "NETWORKDAYS(start_date, months)"},
+      {"key": "d", "text": "TRIM(start_date)"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 2,
+    "explanation": "EOMONTH(date, 0) gives the end of the current month cleanly across 28-, 29-, 30-, and 31-day months.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_excel_data_validation_1",
+    "skill_slug": "excel_data_validation",
+    "prompt": "Why can wrapping a critical model formula blindly in IFERROR(formula, 0) hide real analytical bugs?",
+    "options": [
+      {"key": "a", "text": "It masks structural errors like #REF! or #NAME? as valid zeros"},
+      {"key": "b", "text": "IFERROR slows file saving by encrypting every cell"},
+      {"key": "c", "text": "IFERROR only intercepts negative numbers"},
+      {"key": "d", "text": "IFERROR changes date columns to text automatically"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 2,
+    "explanation": "Blanket IFERROR(..., 0) turns broken references or typos into believable-looking zeros instead of surfacing alerts.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_excel_data_validation_2",
+    "skill_slug": "excel_data_validation",
+    "prompt": "What does applying a List Data Validation rule to an input column enforce?",
+    "options": [
+      {"key": "a", "text": "Users pick from controlled allowed values, reducing typo drift across categories"},
+      {"key": "b", "text": "Formulas calculate twice per edit"},
+      {"key": "c", "text": "Blank rows are deleted on workbook open"},
+      {"key": "d", "text": "Numeric formatting automatically switches to currency"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 1,
+    "explanation": "Controlled drop-down lists prevent free-text category variations like 'Bengaluru' vs 'Bangalore' from splitting totals.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_excel_pivot_tables_1",
+    "skill_slug": "excel_pivot_tables",
+    "prompt": "When source rows are appended below a PivotTable's raw data range, what updates the PivotTable reliably?",
+    "options": [
+      {"key": "a", "text": "Converting the source into a structured Excel Table before creating the PivotTable, then choosing Refresh"},
+      {"key": "b", "text": "Changing cell font colors in the raw tab"},
+      {"key": "c", "text": "Closing and reopening without refreshing or resizing range"},
+      {"key": "d", "text": "Copying subtotal rows manually inside the raw sheet"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 1,
+    "explanation": "Structured Tables expand their bounds automatically when new rows are added, ensuring Refresh captures them.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_excel_pivot_tables_2",
+    "skill_slug": "excel_pivot_tables",
+    "prompt": "In a PivotTable, how should you compute an accurate Gross Margin % across categories?",
+    "options": [
+      {"key": "a", "text": "Use a Calculated Field summing Profit divided by summed Revenue rather than averaging row-level % values"},
+      {"key": "b", "text": "Drag row-level Margin % into Values and pick Max"},
+      {"key": "c", "text": "Use Count of Revenue divided by 100"},
+      {"key": "d", "text": "Place Revenue in Filters and Profit in Columns"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 2,
+    "explanation": "Ratios must aggregate numerator and denominator totals separately (weighted ratio) via a Calculated Field.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_excel_descriptive_stats_1",
+    "skill_slug": "excel_descriptive_stats",
+    "prompt": "Which Excel function computes the 90th percentile of a continuous latency range A2:A100?",
+    "options": [
+      {"key": "a", "text": "=PERCENTILE.INC(A2:A100, 0.9)"},
+      {"key": "b", "text": "=STDEV.S(A2:A100, 90)"},
+      {"key": "c", "text": "=MODE.SNGL(A2:A100)"},
+      {"key": "d", "text": "=COUNTIF(A2:A100, 0.9)"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 2,
+    "explanation": "PERCENTILE.INC takes k in [0, 1], so 0.9 computes the 90th percentile.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_excel_descriptive_stats_2",
+    "skill_slug": "excel_descriptive_stats",
+    "prompt": "When comparing spread across a sample subset vs the full census population, which standard deviation pair applies?",
+    "options": [
+      {"key": "a", "text": "STDEV.S for a sample; STDEV.P when every member of the population is present"},
+      {"key": "b", "text": "STDEV.P for small samples; MEDIAN for population spread"},
+      {"key": "c", "text": "VAR.P gives standard deviation directly"},
+      {"key": "d", "text": "IQR and MAX always equal STDEV.S"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 2,
+    "explanation": "STDEV.S uses Bessel's correction (n-1 denominator) for sample estimation, whereas STDEV.P divides by N.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_excel_kpi_sheets_1",
+    "skill_slug": "excel_kpi_sheets",
+    "prompt": "Why should a monthly KPI workbook separate the 'Raw Data' tab, 'Assumptions' tab, and 'KPI Summary' tab?",
+    "options": [
+      {"key": "a", "text": "To keep raw exports immutable, centralize editable thresholds, and avoid hardcoding inputs inside summary formulas"},
+      {"key": "b", "text": "Excel forbids formulas inside tabs holding more than 50 rows"},
+      {"key": "c", "text": "Multiple tabs reduce file compatibility with PivotTables"},
+      {"key": "d", "text": "Separating tabs converts all formulas to static values"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 1,
+    "explanation": "Separating raw inputs, parameters, and summary presentation keeps workbooks auditable and prevents broken ad-hoc edits.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_excel_kpi_sheets_2",
+    "skill_slug": "excel_kpi_sheets",
+    "prompt": "What single check row belongs at the bottom of a regional revenue KPI summary table?",
+    "options": [
+      {"key": "a", "text": "A reconciliation formula comparing the sum of regional summary rows minus the Raw Data total (expecting 0.00)"},
+      {"key": "b", "text": "A random text note hiding rounding variance"},
+      {"key": "c", "text": "A duplicated subtotal formatted in bold white text"},
+      {"key": "d", "text": "A volatile NOW() timestamp"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 2,
+    "explanation": "An explicit tie-out check row immediately reveals unmapped categories, filter bugs, or missing rows.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_sql_select_where_1",
+    "skill_slug": "sql_select_where",
+    "prompt": "Which WHERE clause reliably filters orders from 'Pune' or 'Delhi' whose amount exceeds 500?",
+    "options": [
+      {"key": "a", "text": "WHERE (city = 'Pune' OR city = 'Delhi') AND amount > 500"},
+      {"key": "b", "text": "WHERE city = 'Pune' OR city = 'Delhi' AND amount > 500"},
+      {"key": "c", "text": "WHERE city IN ('Pune' AND 'Delhi') AND amount > 500"},
+      {"key": "d", "text": "WHERE city = 'Pune' AND city = 'Delhi' AND amount > 500"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 1,
+    "explanation": "AND binds tighter than OR in SQL, so parentheses around OR conditions are essential to avoid letting cheap 'Pune' rows pass.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_sql_select_where_2",
+    "skill_slug": "sql_select_where",
+    "prompt": "In logical SQL query processing order, does the SELECT alias created in SELECT amount * 1.18 AS gross work inside the WHERE clause of the same query?",
+    "options": [
+      {"key": "a", "text": "No, because WHERE runs before SELECT projections are evaluated"},
+      {"key": "b", "text": "Yes, WHERE runs after SELECT and ORDER BY"},
+      {"key": "c", "text": "Yes, whenever amount is an integer"},
+      {"key": "d", "text": "Only if LIMIT 10 is omitted"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 2,
+    "explanation": "Logical evaluation goes FROM -> WHERE -> GROUP BY -> HAVING -> SELECT -> ORDER BY, so WHERE cannot reference SELECT aliases directly.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_sql_order_limit_1",
+    "skill_slug": "sql_order_limit",
+    "prompt": "Why should LIMIT N almost always be paired with a deterministic ORDER BY (including a unique tiebreaker like id)?",
+    "options": [
+      {"key": "a", "text": "Without ORDER BY or tiebreakers, tied or unsorted rows can return in arbitrary order across executions"},
+      {"key": "b", "text": "LIMIT fails with a syntax error unless ORDER BY includes two columns"},
+      {"key": "c", "text": "ORDER BY executes before WHERE filtering"},
+      {"key": "d", "text": "LIMIT removes duplicate rows automatically"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 1,
+    "explanation": "Tables have no guaranteed storage order; a tiebreaker column ensures repeatable top-N slices and pagination.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_sql_order_limit_2",
+    "skill_slug": "sql_order_limit",
+    "prompt": "What happens when you write SELECT DISTINCT city, country FROM customers?",
+    "options": [
+      {"key": "a", "text": "It deduplicates unique (city, country) combinations across both columns together"},
+      {"key": "b", "text": "It keeps only one row per country regardless of city"},
+      {"key": "c", "text": "It drops NULL city rows before sorting"},
+      {"key": "d", "text": "It returns counts per city automatically"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 1,
+    "explanation": "DISTINCT applies to the entire projected column tuple, not just the first column.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_sql_null_handling_1",
+    "skill_slug": "sql_null_handling",
+    "prompt": "Why does WHERE phone != '999' fail to return rows where phone is NULL?",
+    "options": [
+      {"key": "a", "text": "Comparing NULL with != yields UNKNOWN, which WHERE filters out"},
+      {"key": "b", "text": "NULL equals empty string '' only in INNER JOIN"},
+      {"key": "c", "text": "!= only works on numeric columns"},
+      {"key": "d", "text": "PostgreSQL throws a runtime division error on NULL"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 1,
+    "explanation": "SQL three-valued logic treats NULL comparisons as UNKNOWN, so use IS NULL / IS NOT DISTINCT FROM to include NULL rows.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_sql_null_handling_2",
+    "skill_slug": "sql_null_handling",
+    "prompt": "What does COALESCE(NULL, discount, 0) return when discount is NULL vs when discount is 15?",
+    "options": [
+      {"key": "a", "text": "0 when discount is NULL, and 15 when discount is 15"},
+      {"key": "b", "text": "Always NULL because the first argument is NULL"},
+      {"key": "c", "text": "15 in both cases"},
+      {"key": "d", "text": "An error if three arguments are passed"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 1,
+    "explanation": "COALESCE returns the first non-NULL expression from left to right.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_sql_aggregate_count_sum_1",
+    "skill_slug": "sql_aggregate_count_sum",
+    "prompt": "Table t(val) has rows (10), (NULL), (20). What does AVG(val) return without COALESCE?",
+    "options": [
+      {"key": "a", "text": "15 (ignores NULL, computes (10 + 20) / 2)"},
+      {"key": "b", "text": "10 (treats NULL as 0, computes 30 / 3)"},
+      {"key": "c", "text": "NULL"},
+      {"key": "d", "text": "30"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 1,
+    "explanation": "SQL AVG ignores NULLs in both the sum and the count divisor.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_sql_aggregate_count_sum_2",
+    "skill_slug": "sql_aggregate_count_sum",
+    "prompt": "How do you count distinct active buyers from an orders table containing multiple orders per buyer?",
+    "options": [
+      {"key": "a", "text": "SELECT COUNT(DISTINCT customer_id) FROM orders"},
+      {"key": "b", "text": "SELECT DISTINCT COUNT(customer_id) FROM orders"},
+      {"key": "c", "text": "SELECT SUM(customer_id) FROM orders"},
+      {"key": "d", "text": "SELECT COUNT(*) FROM orders"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 1,
+    "explanation": "COUNT(DISTINCT col) counts unique non-NULL values rather than total order lines.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_sql_group_by_having_1",
+    "skill_slug": "sql_group_by_having",
+    "prompt": "What is the key difference between WHERE and HAVING in a grouped query?",
+    "options": [
+      {"key": "a", "text": "WHERE filters individual rows before grouping; HAVING filters aggregated groups after GROUP BY"},
+      {"key": "b", "text": "HAVING runs before FROM joins"},
+      {"key": "c", "text": "WHERE can reference SUM(amount) while HAVING cannot"},
+      {"key": "d", "text": "They execute identically and are interchangeable"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 1,
+    "explanation": "Row-level conditions should sit in WHERE so irrelevant rows never enter aggregation, leaving aggregate conditions for HAVING.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_sql_group_by_having_2",
+    "skill_slug": "sql_group_by_having",
+    "prompt": "Why does `SELECT city, amount FROM orders GROUP BY city;` throw an error in standard SQL?",
+    "options": [
+      {"key": "a", "text": "amount is neither wrapped in an aggregate function nor included in GROUP BY"},
+      {"key": "b", "text": "city must appear last in SELECT"},
+      {"key": "c", "text": "GROUP BY requires an ORDER BY clause"},
+      {"key": "d", "text": "Single-column GROUP BY is forbidden"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 1,
+    "explanation": "Every non-aggregated column in SELECT must appear in GROUP BY so each group resolves unambiguously.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_sql_case_when_1",
+    "skill_slug": "sql_case_when",
+    "prompt": "What does `CASE WHEN amt >= 100 THEN 'High' WHEN amt >= 50 THEN 'Mid' ELSE 'Low' END` return when amt = 120?",
+    "options": [
+      {"key": "a", "text": "'High' (stops at the first matching WHEN branch)"},
+      {"key": "b", "text": "'Mid' (evaluates all conditions and returns the last match)"},
+      {"key": "c", "text": "'Low'"},
+      {"key": "d", "text": "NULL"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 1,
+    "explanation": "CASE short-circuits on the first true WHEN clause, so order matters when ranges overlap.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_sql_case_when_2",
+    "skill_slug": "sql_case_when",
+    "prompt": "Why does `COUNT(CASE WHEN status = 'paid' THEN 1 ELSE 0 END)` count unpaid rows too?",
+    "options": [
+      {"key": "a", "text": "COUNT counts both 1 and 0 because 0 is non-NULL; omitting ELSE (or using SUM) fixes it"},
+      {"key": "b", "text": "COUNT only works on text columns"},
+      {"key": "c", "text": "CASE expressions always evaluate ELSE first"},
+      {"key": "d", "text": "paid strings match empty values automatically"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 2,
+    "explanation": "COUNT counts any non-NULL value including 0. Use SUM(CASE WHEN ... THEN 1 ELSE 0 END) or COUNT(CASE WHEN ... THEN 1 END).",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_sql_string_date_funcs_1",
+    "skill_slug": "sql_string_date_funcs",
+    "prompt": "In PostgreSQL, what does DATE_TRUNC('month', TIMESTAMPTZ '2026-08-19 14:35:00+00') return?",
+    "options": [
+      {"key": "a", "text": "The start timestamp of that month: '2026-08-01 00:00:00+00'"},
+      {"key": "b", "text": "Only the integer 8"},
+      {"key": "c", "text": "The last day of August ('2026-08-31')"},
+      {"key": "d", "text": "It strips the year and leaves '08-19'"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 1,
+    "explanation": "DATE_TRUNC keeps the full chronological timestamp boundary aligned to the start of the requested unit for safe multi-year grouping.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_sql_string_date_funcs_2",
+    "skill_slug": "sql_string_date_funcs",
+    "prompt": "Why is GROUP BY EXTRACT(MONTH FROM created_at) risky across datasets spanning more than one year?",
+    "options": [
+      {"key": "a", "text": "It merges January 2025 and January 2026 together into a single '1' bucket"},
+      {"key": "b", "text": "EXTRACT returns negative numbers for December"},
+      {"key": "c", "text": "PostgreSQL disallows EXTRACT inside GROUP BY"},
+      {"key": "d", "text": "EXTRACT alters the underlying timestamps"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 2,
+    "explanation": "EXTRACT(MONTH ...) drops the year, collapsing seasonal months across multiple years; use DATE_TRUNC('month', ...) for timelines.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_sql_inner_join_1",
+    "skill_slug": "sql_inner_join",
+    "prompt": "What happens to a customer row in `customers` that has zero matching rows in `orders` during `customers INNER JOIN orders ON orders.customer_id = customers.id`?",
+    "options": [
+      {"key": "a", "text": "That customer is excluded from the result set"},
+      {"key": "b", "text": "That customer appears once with NULL order columns"},
+      {"key": "c", "text": "SQL raises a foreign-key violation error"},
+      {"key": "d", "text": "That customer duplicates for every other customer's order"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 1,
+    "explanation": "INNER JOIN retains only rows where the join predicate matches on both sides.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_sql_inner_join_2",
+    "skill_slug": "sql_inner_join",
+    "prompt": "Why is qualifying columns (`o.id` vs `u.id`) essential in joins across normalized tables?",
+    "options": [
+      {"key": "a", "text": "Shared column names like `id` or `created_at` trigger ambiguous column errors when unqualified"},
+      {"key": "b", "text": "Aliases double query memory unless tables are renamed"},
+      {"key": "c", "text": "SQL ignores ON predicates without aliases"},
+      {"key": "d", "text": "Unqualified names automatically convert INNER JOIN into CROSS JOIN"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 1,
+    "explanation": "Explicit table aliases eliminate column ambiguity and clarify which entity owns each attribute.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_sql_left_join_anti_1",
+    "skill_slug": "sql_left_join_anti",
+    "prompt": "In `SELECT u.id, COUNT(o.id) FROM users u LEFT JOIN orders o ON o.user_id = u.id AND o.status = 'paid' GROUP BY u.id`, why is `o.status = 'paid'` placed in `ON` rather than `WHERE`?",
+    "options": [
+      {"key": "a", "text": "Placing `o.status = 'paid'` in WHERE filters out users who had no paid orders (where `o.status` is NULL), turning the LEFT JOIN into an INNER JOIN"},
+      {"key": "b", "text": "WHERE does not allow string literals after LEFT JOIN"},
+      {"key": "c", "text": "ON executes after GROUP BY"},
+      {"key": "d", "text": "AND inside ON sorts rows ascending"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 2,
+    "explanation": "Filtering right-table non-NULL attributes in WHERE removes unmatched NULL-padded left rows; keep non-anti predicates inside ON.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_sql_left_join_anti_2",
+    "skill_slug": "sql_left_join_anti",
+    "prompt": "For a user with zero orders joined via `LEFT JOIN orders o`, what does `COUNT(*)` return vs `COUNT(o.id)`?",
+    "options": [
+      {"key": "a", "text": "COUNT(*) returns 1 (counting the padded row), whereas COUNT(o.id) returns 0 (skipping NULL)"},
+      {"key": "b", "text": "Both return 0"},
+      {"key": "c", "text": "Both return 1"},
+      {"key": "d", "text": "COUNT(o.id) throws a NULL division error"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 2,
+    "explanation": "Always count the right table's primary key (`COUNT(o.id)`), never `COUNT(*)`, when counting matches after a LEFT JOIN.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_sql_multi_table_joins_1",
+    "skill_slug": "sql_multi_table_joins",
+    "prompt": "When joining `campaigns` -> `leads` -> `orders` cleanly without inflating campaign budgets, how should budget sums be computed?",
+    "options": [
+      {"key": "a", "text": "Pre-aggregate orders to the lead or campaign grain first (or aggregate budgets at campaign grain) before joining"},
+      {"key": "b", "text": "Join all three tables raw and divide SUM(budget) by 3"},
+      {"key": "c", "text": "Replace INNER JOIN with CROSS JOIN"},
+      {"key": "d", "text": "Use DISTINCT inside ORDER BY"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 2,
+    "explanation": "Pre-aggregating 1-to-many child tables before joining prevents multiplicative fanout across parent measures.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_sql_multi_table_joins_2",
+    "skill_slug": "sql_multi_table_joins",
+    "prompt": "Suppose Table A (grain: 1 row/customer) joins Table B (2 rows/customer) and Table C (3 payments/customer) directly on `customer_id`. At most how many rows per customer appear?",
+    "options": [
+      {"key": "a", "text": "6 (2 x 3 Cartesian expansion within that customer)"},
+      {"key": "b", "text": "5 (2 + 3)"},
+      {"key": "c", "text": "3"},
+      {"key": "d", "text": "1"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 2,
+    "explanation": "Joining two independent 1-to-many child tables on the same parent creates a chasm trap with M x N rows per parent.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_sql_subqueries_in_exists_1",
+    "skill_slug": "sql_subqueries_in_exists",
+    "prompt": "What danger arises with `WHERE id NOT IN (SELECT referrer_id FROM users)` if any `referrer_id` is NULL?",
+    "options": [
+      {"key": "a", "text": "NOT IN returns zero rows because `id != NULL` evaluates to UNKNOWN"},
+      {"key": "b", "text": "SQL ignores NULLs cleanly inside NOT IN"},
+      {"key": "c", "text": "NOT IN converts NULL into 0 automatically"},
+      {"key": "d", "text": "Only numeric IDs fail; text IDs ignore NULL"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 2,
+    "explanation": "NOT IN fails when the subquery produces any NULL; prefer NOT EXISTS or filter `WHERE col IS NOT NULL`.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_sql_subqueries_in_exists_2",
+    "skill_slug": "sql_subqueries_in_exists",
+    "prompt": "Why is EXISTS often safer/faster than IN when checking whether a user has at least one qualifying order?",
+    "options": [
+      {"key": "a", "text": "EXISTS short-circuits at the first matching child row and is immune to NULL trap issues"},
+      {"key": "b", "text": "EXISTS sorts the entire orders table automatically"},
+      {"key": "c", "text": "EXISTS returns the maximum order amount"},
+      {"key": "d", "text": "EXISTS modifies parent rows"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 2,
+    "explanation": "Correlated EXISTS stops scanning as soon as one match is found and evaluates cleanly even with NULLs.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_sql_cte_with_1",
+    "skill_slug": "sql_cte_with",
+    "prompt": "What is a primary analytical benefit of structuring multi-step aggregations with CTEs (`WITH step1 AS (...), step2 AS (...)`)?",
+    "options": [
+      {"key": "a", "text": "Each CTE establishes a named, testable grain step before subsequent joins or rankings"},
+      {"key": "b", "text": "CTEs persist permanent tables onto disk automatically"},
+      {"key": "c", "text": "CTEs bypass tenant isolation policies"},
+      {"key": "d", "text": "CTEs allow omitting FROM clauses"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 1,
+    "explanation": "CTEs let analysts read top-down, verify intermediate table grain cleanly, and isolate complex logic into modular steps.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_sql_cte_with_2",
+    "skill_slug": "sql_cte_with",
+    "prompt": "Can `step2` inside a single `WITH step1 AS (...), step2 AS (...)` block query `step1`?",
+    "options": [
+      {"key": "a", "text": "Yes, later CTEs in the same WITH clause can reference earlier CTEs"},
+      {"key": "b", "text": "No, CTEs cannot read other CTEs"},
+      {"key": "c", "text": "Only if RECURSIVE keyword is specified"},
+      {"key": "d", "text": "Only when UNION ALL is used"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 1,
+    "explanation": "Sequential CTE chaining allows step-by-step data pipelines within a single query.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_sql_window_row_number_1",
+    "skill_slug": "sql_window_row_number",
+    "prompt": "How does a window function (`SUM(rev) OVER (...)`) preserve output rows compared to `GROUP BY`?",
+    "options": [
+      {"key": "a", "text": "It retains every input row while computing over its partition window rather than collapsing groups into one row"},
+      {"key": "b", "text": "It deletes ties automatically"},
+      {"key": "c", "text": "It collapses the entire table into a single grand total row"},
+      {"key": "d", "text": "It runs before WHERE filtering"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 1,
+    "explanation": "Window functions append partition/frame calculations alongside each row without collapsing granularity.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_sql_window_row_number_2",
+    "skill_slug": "sql_window_row_number",
+    "prompt": "Why can't you filter `WHERE ROW_NUMBER() OVER (...) = 1` directly in the same SELECT block?",
+    "options": [
+      {"key": "a", "text": "Window functions execute after WHERE; wrap the query in a CTE/subquery first, then filter `WHERE rn = 1`"},
+      {"key": "b", "text": "ROW_NUMBER returns text rather than integers"},
+      {"key": "c", "text": "WHERE does not support `=` operator"},
+      {"key": "d", "text": "ROW_NUMBER requires a HAVING clause"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 2,
+    "explanation": "Window evaluation occurs in the SELECT phase after WHERE/GROUP BY/HAVING, so filtering on window results needs an outer query/CTE.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_sql_window_rank_dense_1",
+    "skill_slug": "sql_window_rank_dense",
+    "prompt": "Given scores [50, 50, 40] ordered DESC, what sequence does `ROW_NUMBER()` return vs `RANK()` vs `DENSE_RANK()`?",
+    "options": [
+      {"key": "a", "text": "ROW_NUMBER: 1,2,3 | RANK: 1,1,3 | DENSE_RANK: 1,1,2"},
+      {"key": "b", "text": "ROW_NUMBER: 1,1,2 | RANK: 1,2,3 | DENSE_RANK: 1,1,3"},
+      {"key": "c", "text": "All three always return 1,1,2"},
+      {"key": "d", "text": "DENSE_RANK: 1,1,3 | RANK: 1,1,2 | ROW_NUMBER: 1,2,3"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 1,
+    "explanation": "ROW_NUMBER assigns distinct sequential numbers; RANK leaves a gap after ties; DENSE_RANK increments without gaps.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_sql_window_rank_dense_2",
+    "skill_slug": "sql_window_rank_dense",
+    "prompt": "If a stakeholder asks for 'all products tied within the top 3 distinct price tiers', which ranking function selects all tied items cleanly?",
+    "options": [
+      {"key": "a", "text": "DENSE_RANK() <= 3"},
+      {"key": "b", "text": "ROW_NUMBER() = 1"},
+      {"key": "c", "text": "LAG(price) <= 3"},
+      {"key": "d", "text": "COUNT(*) OVER () <= 3"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 2,
+    "explanation": "DENSE_RANK ranks distinct ordered values consecutively (1, 2, 3) without skipping tier 2 on ties.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_sql_window_lag_lead_1",
+    "skill_slug": "sql_window_lag_lead",
+    "prompt": "With `LAG(revenue) OVER (PARTITION BY region ORDER BY month)`, what does the very first chronological month for each region return?",
+    "options": [
+      {"key": "a", "text": "NULL (unless a 3rd default argument like 0 is provided)"},
+      {"key": "b", "text": "The last month of the previous region"},
+      {"key": "c", "text": "Automatically 0"},
+      {"key": "d", "text": "A query error"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 1,
+    "explanation": "At partition start there is no prior row, so LAG defaults to NULL while PARTITION BY isolates each region cleanly.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_sql_window_lag_lead_2",
+    "skill_slug": "sql_window_lag_lead",
+    "prompt": "Why can omitting an explicit `PARTITION BY store_id` in `LAG(sales) OVER (ORDER BY day)` silently corrupt Store B's day-over-day delta?",
+    "options": [
+      {"key": "a", "text": "Store B's first day pulls the last day's sales from Store A across store boundaries"},
+      {"key": "b", "text": "SQL converts Store B sales to negative integers"},
+      {"key": "c", "text": "ORDER BY day automatically removes ties"},
+      {"key": "d", "text": "LAG forbids single-column OVER clauses"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 2,
+    "explanation": "Without PARTITION BY, all stores share one global window, bleeding the previous entity's final row into the next entity's first row.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_sql_window_running_totals_1",
+    "skill_slug": "sql_window_running_totals",
+    "prompt": "When computing a running cumulative sum across dates that contain ties (two orders on the same date), how do ROWS vs RANGE frames differ?",
+    "options": [
+      {"key": "a", "text": "RANGE (the default with ORDER BY) pools all peer tied rows together at each date; ROWS steps strictly row-by-row"},
+      {"key": "b", "text": "ROWS ignores ORDER BY completely"},
+      {"key": "c", "text": "RANGE drops duplicate dates from the output"},
+      {"key": "d", "text": "Both always produce identical values on ties"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 3,
+    "explanation": "With ORDER BY date, PostgreSQL defaults to RANGE UNBOUNDED PRECEDING, including all peer rows having equal ORDER BY keys unless ROWS BETWEEN is specified.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_sql_window_running_totals_2",
+    "skill_slug": "sql_window_running_totals",
+    "prompt": "Which window frame calculates a 7-row trailing moving sum including the current row and the 6 preceding rows?",
+    "options": [
+      {"key": "a", "text": "ROWS BETWEEN 6 PRECEDING AND CURRENT ROW"},
+      {"key": "b", "text": "ROWS BETWEEN 7 PRECEDING AND 7 FOLLOWING"},
+      {"key": "c", "text": "RANGE BETWEEN CURRENT ROW AND UNBOUNDED FOLLOWING"},
+      {"key": "d", "text": "ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 2,
+    "explanation": "6 preceding rows + 1 current row equals a 7-row trailing window.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_sql_dedup_patterns_1",
+    "skill_slug": "sql_dedup_patterns",
+    "prompt": "How do you keep strictly the latest status event per `user_id` safely even if two events have identical `updated_at` timestamps?",
+    "options": [
+      {"key": "a", "text": "Use ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY updated_at DESC, event_id DESC) = 1"},
+      {"key": "b", "text": "Use SELECT DISTINCT user_id, updated_at FROM events"},
+      {"key": "c", "text": "Use RANK() OVER (PARTITION BY user_id ORDER BY updated_at DESC) = 1"},
+      {"key": "d", "text": "Use GROUP BY updated_at"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 2,
+    "explanation": "ROW_NUMBER() paired with a deterministic tiebreaker (`event_id DESC`) guarantees at most 1 surviving row per user.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_sql_dedup_patterns_2",
+    "skill_slug": "sql_dedup_patterns",
+    "prompt": "Why does blindly applying `SELECT DISTINCT` fail to fix duplicate joins when an order has two distinct item IDs?",
+    "options": [
+      {"key": "a", "text": "When distinct attributes differ across joined child rows, SELECT DISTINCT still preserves multiple rows and inflates parent amounts"},
+      {"key": "b", "text": "SELECT DISTINCT removes primary keys only"},
+      {"key": "c", "text": "SELECT DISTINCT ignores integer columns"},
+      {"key": "d", "text": "DISTINCT cannot run alongside INNER JOIN"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 2,
+    "explanation": "DISTINCT only hides identical full tuples; fixing join grain before joining is the real solution.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_sql_query_debugging_1",
+    "skill_slug": "sql_query_debugging",
+    "prompt": "Your joined dashboard query shows total revenue 3x higher than the `orders` ledger table. What is the first diagnostic check?",
+    "options": [
+      {"key": "a", "text": "Compare `COUNT(*)` vs `COUNT(DISTINCT orders.id)` to spot unintended 1-to-many join fanout"},
+      {"key": "b", "text": "Remove GROUP BY from all summary queries"},
+      {"key": "c", "text": "Switch all COALESCE values to NULL"},
+      {"key": "d", "text": "Sort results descending by revenue"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 1,
+    "explanation": "If total row count exceeds `COUNT(DISTINCT orders.id)`, a join multiplied order header rows.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_sql_query_debugging_2",
+    "skill_slug": "sql_query_debugging",
+    "prompt": "Before shipping a complex SQL metric query, why should you validate totals against the source table's raw count or sum?",
+    "options": [
+      {"key": "a", "text": "Ledger reconciliation immediately catches silent drops from INNER JOINs, NULL predicates, or fanout inflation"},
+      {"key": "b", "text": "PostgreSQL discards queries without two totals"},
+      {"key": "c", "text": "Reconciliation boosts CPU clock speeds"},
+      {"key": "d", "text": "It eliminates the need for WHERE filters"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 1,
+    "explanation": "Comparing row grain and invariant totals catches both accidental exclusions and double-counting early.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_py_variables_types_1",
+    "skill_slug": "py_variables_types",
+    "prompt": "In Python 3, what type and value does `\"12\" + \"8\"` produce vs `int(\"12\") + int(\"8\")`?",
+    "options": [
+      {"key": "a", "text": "\"128\" (string concatenation) vs 20 (integer addition)"},
+      {"key": "b", "text": "20 in both cases"},
+      {"key": "c", "text": "TypeError in both cases"},
+      {"key": "d", "text": "\"128\" in both cases"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 1,
+    "explanation": "`+` concatenates strings cleanly, so numeric strings parsed from text files must be cast with int()/float() before math.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_py_variables_types_2",
+    "skill_slug": "py_variables_types",
+    "prompt": "What does `7 // 2` evaluate to in Python 3 compared to `7 / 2`?",
+    "options": [
+      {"key": "a", "text": "3 (floor integer division) vs 3.5 (float division)"},
+      {"key": "b", "text": "3.5 vs 3"},
+      {"key": "c", "text": "1 vs 3.5"},
+      {"key": "d", "text": "4 vs 3.5"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 1,
+    "explanation": "`//` returns floor division whereas single `/` always performs true floating-point division in Python 3.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_py_lists_dicts_1",
+    "skill_slug": "py_lists_dicts",
+    "prompt": "Which built-in Python collection eliminates duplicate values automatically and supports fast `x in items` membership checks?",
+    "options": [
+      {"key": "a", "text": "set (`{\"sql\", \"excel\"}`)"},
+      {"key": "b", "text": "list (`[\"sql\", \"excel\"]`)"},
+      {"key": "c", "text": "tuple (`(\"sql\", \"excel\")`)"},
+      {"key": "d", "text": "str (`\"sql,excel\"`)"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 1,
+    "explanation": "Sets hash their unique elements cleanly, giving O(1) average lookup and automatic deduplication.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_py_lists_dicts_2",
+    "skill_slug": "py_lists_dicts",
+    "prompt": "What is the key mutability difference between a Python list and a Python tuple?",
+    "options": [
+      {"key": "a", "text": "Lists can be modified in place (append/replace), whereas tuples are immutable once created"},
+      {"key": "b", "text": "Tuples can only hold integers"},
+      {"key": "c", "text": "Lists do not support indexing"},
+      {"key": "d", "text": "Tuples reject duplicate items"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 1,
+    "explanation": "Tuples are immutable sequences suitable for fixed records or dict keys; lists are mutable collections.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_py_loops_comprehensions_1",
+    "skill_slug": "py_loops_comprehensions",
+    "prompt": "What does `{k: v for k, v in [(\"a\", 10), (\"b\", 5)] if v >= 10}` create?",
+    "options": [
+      {"key": "a", "text": "{\"a\": 10}"},
+      {"key": "b", "text": "{\"a\": 10, \"b\": 5}"},
+      {"key": "c", "text": "[\"a\"]"},
+      {"key": "d", "text": "SyntaxError"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 1,
+    "explanation": "Dict comprehensions filter pairs cleanly with `if`, keeping only `(\"a\", 10)` here.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_py_loops_comprehensions_2",
+    "skill_slug": "py_loops_comprehensions",
+    "prompt": "When iterating over `scores = [80, 90]`, what does `for idx, val in enumerate(scores, start=1):` yield on the first pass?",
+    "options": [
+      {"key": "a", "text": "idx = 1, val = 80"},
+      {"key": "b", "text": "idx = 0, val = 80"},
+      {"key": "c", "text": "idx = 80, val = 1"},
+      {"key": "d", "text": "idx = 1, val = 90"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 1,
+    "explanation": "`enumerate(..., start=1)` yields `(index, value)` pairs starting index at 1 instead of managing manual counters.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_py_functions_scope_1",
+    "skill_slug": "py_functions_scope",
+    "prompt": "Why is using a mutable list as a Python default argument (`def add_row(row, items=[]):`) considered a common bug?",
+    "options": [
+      {"key": "a", "text": "The default list object is created once at function definition time and shared across every subsequent call"},
+      {"key": "b", "text": "Python forbids lists inside function parameters"},
+      {"key": "c", "text": "The list resets to None inside loops"},
+      {"key": "d", "text": "Default arguments only accept integers"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 2,
+    "explanation": "Use `items: list | None = None` and initialize `if items is None: items = []` inside the function body.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_py_functions_scope_2",
+    "skill_slug": "py_functions_scope",
+    "prompt": "What happens if a Python function ends execution cleanly without reaching a `return` statement?",
+    "options": [
+      {"key": "a", "text": "It implicitly returns `None`"},
+      {"key": "b", "text": "It raises ValueError"},
+      {"key": "c", "text": "It returns the last local variable automatically"},
+      {"key": "d", "text": "It returns `0`"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 1,
+    "explanation": "Omitting `return` returns `None`, which breaks chained expressions if the caller expects a list or number.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_py_pandas_series_df_1",
+    "skill_slug": "py_pandas_series_df",
+    "prompt": "In pandas, what does `df.shape` return immediately after loading a CSV with `pd.read_csv()`?",
+    "options": [
+      {"key": "a", "text": "A tuple `(num_rows, num_columns)`"},
+      {"key": "b", "text": "Only the column data types"},
+      {"key": "c", "text": "Mean and standard deviation for every column"},
+      {"key": "d", "text": "The first 5 rows"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 1,
+    "explanation": "`df.shape` quickly checks row and column counts before downstream cleaning.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_py_pandas_series_df_2",
+    "skill_slug": "py_pandas_series_df",
+    "prompt": "Why does `df.info()` help immediately after importing a raw CSV dataset?",
+    "options": [
+      {"key": "a", "text": "It exposes non-null counts and inferred column dtypes (e.g., numbers accidentally read as `object` text)"},
+      {"key": "b", "text": "It exports clean charts to PNG automatically"},
+      {"key": "c", "text": "It automatically drops duplicate rows"},
+      {"key": "d", "text": "It creates SQL tables in PostgreSQL"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 1,
+    "explanation": "Inspecting `df.info()` shows missingness and dtype mismatches (such as dates or currency stored as `object`).",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_py_pandas_filtering_1",
+    "skill_slug": "py_pandas_filtering",
+    "prompt": "Why does pandas recommend `df.loc[mask, \"price\"] = 0` instead of chained indexing `df[mask][\"price\"] = 0`?",
+    "options": [
+      {"key": "a", "text": "Chained indexing may mutate a temporary copy instead of `df` and triggers SettingWithCopyWarning / CoW issues"},
+      {"key": "b", "text": "`df.loc` works only on string columns"},
+      {"key": "c", "text": "Chained indexing reverses row order"},
+      {"key": "d", "text": "`df.loc` deletes empty columns"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 2,
+    "explanation": "Single-step `.loc[rows, cols]` guarantees unambiguous assignment onto the DataFrame.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_py_pandas_filtering_2",
+    "skill_slug": "py_pandas_filtering",
+    "prompt": "How do label-based `.loc[0:2]` and position-based `.iloc[0:2]` slicing differ on a zero-indexed RangeIndex?",
+    "options": [
+      {"key": "a", "text": "`.loc` includes both endpoints (0, 1, 2 -> 3 rows), whereas `.iloc` excludes the stop index (0, 1 -> 2 rows)"},
+      {"key": "b", "text": "Both return 2 rows"},
+      {"key": "c", "text": "`.iloc` returns column names instead of rows"},
+      {"key": "d", "text": "`.loc` only works with negative numbers"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 2,
+    "explanation": "Label slicing in `.loc` is inclusive of the stop label; positional `.iloc` follows standard half-open Python slicing.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_py_pandas_missing_values_1",
+    "skill_slug": "py_pandas_missing_values",
+    "prompt": "In pandas, what does `pd.to_numeric(df[\"amount\"], errors=\"coerce\")` do to non-numeric string entries like `\"N/A\"`?",
+    "options": [
+      {"key": "a", "text": "Converts invalid tokens safely to `NaN` rather than crashing with ValueError"},
+      {"key": "b", "text": "Replaces `\"N/A\"` with integer `999`"},
+      {"key": "c", "text": "Deletes the entire column"},
+      {"key": "d", "text": "Leaves `\"N/A\"` as a literal string inside a float column"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 1,
+    "explanation": "`errors='coerce'` turns malformed values into explicit `NaN` so you can count and handle them systematically.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_py_pandas_missing_values_2",
+    "skill_slug": "py_pandas_missing_values",
+    "prompt": "Why does comparing `df[\"score\"] == None` fail in pandas missingness checks?",
+    "options": [
+      {"key": "a", "text": "Missing numeric values are `NaN`, and `NaN == NaN` is False; use `df[\"score\"].isna()` instead"},
+      {"key": "b", "text": "`== None` drops rows immediately"},
+      {"key": "c", "text": "`.isna()` throws a TypeError on floats"},
+      {"key": "d", "text": "Pandas only uses empty string for missing numbers"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 1,
+    "explanation": "Always use `.isna()` / `.notna()` to detect `NaN`, `None`, and `NaT` reliably in pandas.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_py_pandas_groupby_1",
+    "skill_slug": "py_pandas_groupby",
+    "prompt": "If `city` contains `NaN` values, what does `df.groupby(\"city\", dropna=False)[\"orders\"].sum()` ensure?",
+    "options": [
+      {"key": "a", "text": "Missing-city rows remain visible as their own `NaN` group instead of being silently dropped from totals"},
+      {"key": "b", "text": "All NaN rows are deleted from the original DataFrame"},
+      {"key": "c", "text": "Orders are summed twice"},
+      {"key": "d", "text": "Returns a boolean Series"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 2,
+    "explanation": "By default pandas groupby drops `NA` group keys (`dropna=True`); passing `dropna=False` keeps unmapped records auditable.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_py_pandas_groupby_2",
+    "skill_slug": "py_pandas_groupby",
+    "prompt": "What advantage does named aggregation `df.groupby(\"tier\", as_index=False).agg(orders=(\"id\", \"count\"), rev=(\"amt\", \"sum\"))` provide?",
+    "options": [
+      {"key": "a", "text": "Produces a flat DataFrame with explicit clean column names directly ready for joining or exporting"},
+      {"key": "b", "text": "Automatically generates MultiIndex column headers"},
+      {"key": "c", "text": "Skips grouping entirely"},
+      {"key": "d", "text": "Only works on 1-column DataFrames"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 2,
+    "explanation": "Named `.agg(...)` with `as_index=False` avoids messy MultiIndex tuple columns.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_py_pandas_merge_join_1",
+    "skill_slug": "py_pandas_merge_join",
+    "prompt": "In `pd.merge(orders, customers, on=\"customer_id\", how=\"left\", validate=\"many_to_one\")`, what does `validate=\"many_to_one\"` protect against?",
+    "options": [
+      {"key": "a", "text": "Raises an error if `customers` accidentally contains duplicate `customer_id` rows that would cause fanout"},
+      {"key": "b", "text": "Forces an outer join automatically"},
+      {"key": "c", "text": "Converts `customer_id` to integers"},
+      {"key": "d", "text": "Deduplicates orders randomly"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 2,
+    "explanation": "`validate='many_to_one'` catches broken uniqueness keys in dimension tables immediately before silent row inflation.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_py_pandas_merge_join_2",
+    "skill_slug": "py_pandas_merge_join",
+    "prompt": "What does adding `indicator=True` to `pd.merge(left_df, right_df, ..., how=\"outer\")` append?",
+    "options": [
+      {"key": "a", "text": "A `_merge` column (`left_only`, `right_only`, `both`) making unmatched keys effortless to audit"},
+      {"key": "b", "text": "A row-level correlation score"},
+      {"key": "c", "text": "Automatic SQL generation"},
+      {"key": "d", "text": "It drops unmatched keys immediately"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 2,
+    "explanation": "`indicator=True` surfaces orphan records on either side cleanly during data reconciliation.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_py_eda_summary_1",
+    "skill_slug": "py_eda_summary",
+    "prompt": "During initial EDA, why check BOTH `df.duplicated(subset=[\"order_id\"]).sum()` and `df.isna().sum()` before modeling?",
+    "options": [
+      {"key": "a", "text": "Duplicate entity IDs inflate metrics while unexpected missingness flags broken upstream ingestion"},
+      {"key": "b", "text": "Pandas forbids plotting until zero duplicates exist"},
+      {"key": "c", "text": "Calling `.duplicated()` converts strings to datetime"},
+      {"key": "d", "text": "Missing values automatically fail CSV export"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 1,
+    "explanation": "Validating primary key uniqueness and column missingness prevents building insights on corrupted grain or missing feeds.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_py_eda_summary_2",
+    "skill_slug": "py_eda_summary",
+    "prompt": "When exporting a cleaned summary DataFrame for Excel users with `clean_df.to_csv(\"out.csv\", index=False)`, why set `index=False`?",
+    "options": [
+      {"key": "a", "text": "To omit the unnamed synthetic 0..N DataFrame row index column from the CSV"},
+      {"key": "b", "text": "To delete the column header row"},
+      {"key": "c", "text": "To reverse row order"},
+      {"key": "d", "text": "To disable UTF-8 encoding"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 1,
+    "explanation": "`index=False` keeps exported CSV headers aligned cleanly with actual domain columns.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_bi_metric_definitions_1",
+    "skill_slug": "bi_metric_definitions",
+    "prompt": "If Engineering calculates 'Active Users' using unique `account_id` while Marketing uses `session_cookie_id`, what fails first?",
+    "options": [
+      {"key": "a", "text": "Metric definitions diverge across dashboards, causing teams to report conflicting numbers for the same KPI name"},
+      {"key": "b", "text": "SQL refuses to store cookies"},
+      {"key": "c", "text": "Line charts cannot display cookies"},
+      {"key": "d", "text": "Both produce identical numbers automatically"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 1,
+    "explanation": "Clear numerator, denominator, entity grain, and filter rules must be written explicitly before dashboarding.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_bi_metric_definitions_2",
+    "skill_slug": "bi_metric_definitions",
+    "prompt": "A team measures 'Support Resolution Rate = Resolved Tickets / Created Tickets this week'. What edge case allows it to exceed 100%?",
+    "options": [
+      {"key": "a", "text": "Tickets created in prior weeks get resolved this week, decoupling the numerator cohort from the denominator"},
+      {"key": "b", "text": "Counting only closed tickets"},
+      {"key": "c", "text": "Using integers in SQL"},
+      {"key": "d", "text": "Sorting dates ascending"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 2,
+    "explanation": "Flow ratios can exceed 100% when backlog clears; cohort-aligned completion rates use a fixed denominator cohort.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_bi_chart_selection_1",
+    "skill_slug": "bi_chart_selection",
+    "prompt": "You want to inspect whether increasing ad spend correlates with weekly leads across 50 campaigns. Which chart fits best?",
+    "options": [
+      {"key": "a", "text": "Scatter plot (Spend on X, Leads on Y)"},
+      {"key": "b", "text": "Pie chart with 50 slices"},
+      {"key": "c", "text": "Single KPI card"},
+      {"key": "d", "text": "3D stacked funnel"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 1,
+    "explanation": "Scatter plots reveal relationship strength, clusters, and outliers between two continuous numeric variables cleanly.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_bi_chart_selection_2",
+    "skill_slug": "bi_chart_selection",
+    "prompt": "Why should bar charts comparing revenue across product categories almost always start the value axis at zero?",
+    "options": [
+      {"key": "a", "text": "Bar lengths encode magnitude proportionally, so truncating the axis visually exaggerates small differences"},
+      {"key": "b", "text": "Negative revenue is mathematically impossible"},
+      {"key": "c", "text": "Zero baselines compress dates"},
+      {"key": "d", "text": "Bar charts cannot display decimals"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 1,
+    "explanation": "Since viewers read bar area/length relative to baseline, non-zero axes distort perceived ratios visually.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_bi_distribution_outliers_1",
+    "skill_slug": "bi_distribution_outliers",
+    "prompt": "When ticket handling times are heavily right-skewed (mean = 42m, median = 11m, p95 = 180m), why show BOTH median and p95?",
+    "options": [
+      {"key": "a", "text": "Median shows the typical ticket while p95 exposes the long-tail delay experience without distorting the typical baseline"},
+      {"key": "b", "text": "Because median + p95 always equals mean"},
+      {"key": "c", "text": "p95 removes all skewness mathematically"},
+      {"key": "d", "text": "Medians ignore 95% of rows"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 2,
+    "explanation": "Pairing p50 (typical) and p90/p95 (tail SLA pain) conveys both central tendency and extreme-wait risk clearly.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_bi_distribution_outliers_2",
+    "skill_slug": "bi_distribution_outliers",
+    "prompt": "When should an extreme outlier record NOT be silently deleted from a dataset before reporting?",
+    "options": [
+      {"key": "a", "text": "When it reflects a real high-value event (e.g., an enterprise contract or outage spike) rather than corrupted instrumentation"},
+      {"key": "b", "text": "Whenever its value sits more than 1 unit above mean"},
+      {"key": "c", "text": "Deletion is always required before making histograms"},
+      {"key": "d", "text": "Only if median is lower than mode"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 2,
+    "explanation": "Never discard real signal without investigation; inspect root cause first and document any exclusion rules explicitly.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_bi_time_series_trends_1",
+    "skill_slug": "bi_time_series_trends",
+    "prompt": "Food delivery orders jumped 22% from Thursday to Saturday. Why is claiming 'our Thursday UI launch caused a 22% growth surge' flawed?",
+    "options": [
+      {"key": "a", "text": "Weekend day-of-week seasonality naturally lifts Saturday food demand; compare Saturday vs prior Saturdays"},
+      {"key": "b", "text": "Line charts cannot render Saturdays"},
+      {"key": "c", "text": "Thursday always has 31 days"},
+      {"key": "d", "text": "Daily totals are unmeasurable"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 1,
+    "explanation": "Strong weekly cycles make adjacent-day comparisons misleading; use week-over-week or trailing 7-day baselines.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_bi_time_series_trends_2",
+    "skill_slug": "bi_time_series_trends",
+    "prompt": "When comparing month-to-month SaaS billings, why can comparing a 28-day February against a 31-day March look artificial?",
+    "options": [
+      {"key": "a", "text": "31 days contains ~10.7% more billing days than 28; normalize by average daily billings or same-day pace"},
+      {"key": "b", "text": "February orders are rounded to zero"},
+      {"key": "c", "text": "Calendar months ignore timezones"},
+      {"key": "d", "text": "BI tools automatically divide March by 2"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 2,
+    "explanation": "Calendar length differences inject fake ~10% swings into raw monthly totals; per-day normalization isolates true rate changes.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_bi_funnel_analysis_1",
+    "skill_slug": "bi_funnel_analysis",
+    "prompt": "In a 3-step onboarding funnel (1,000 Visits -> 400 Signups -> 100 Verified), what is the step-to-step conversion from Signup to Verified vs overall conversion?",
+    "options": [
+      {"key": "a", "text": "Step conversion = 25% (100/400); Overall = 10% (100/1000)"},
+      {"key": "b", "text": "Both are 10%"},
+      {"key": "c", "text": "Step conversion = 40%; Overall = 25%"},
+      {"key": "d", "text": "Step conversion = 100%; Overall = 40%"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 1,
+    "explanation": "Distinguishing adjacent step rates from cumulative top-of-funnel conversion identifies exact drop-off bottlenecks.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_bi_funnel_analysis_2",
+    "skill_slug": "bi_funnel_analysis",
+    "prompt": "Why should a sequential activation funnel count distinct users reaching Step 2 *after* Step 1 within a defined window rather than independent daily event counts?",
+    "options": [
+      {"key": "a", "text": "Event totals mix repeat retries and cross-period visitors, potentially showing >100% step conversion"},
+      {"key": "b", "text": "Event counts cannot be summed in SQL"},
+      {"key": "c", "text": "User IDs delete prior events automatically"},
+      {"key": "d", "text": "Windowed counts double drop-off artificially"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 2,
+    "explanation": "Ordered user-level funnels prevent retried Step-2 events or older cohorts from inflating current funnel percentages.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_bi_cohort_retention_1",
+    "skill_slug": "bi_cohort_retention",
+    "prompt": "Why does an aggregate active-user chart hide silent churn that a signup-month cohort table exposes immediately?",
+    "options": [
+      {"key": "a", "text": "Heavy new-user acquisition masks collapsing Week-4 retention of earlier signup cohorts in blended totals"},
+      {"key": "b", "text": "Cohort tables skip counting Week-0 users"},
+      {"key": "c", "text": "Blended MAU omits mobile sessions"},
+      {"key": "d", "text": "Cohorts assume zero growth"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 2,
+    "explanation": "New signups refill the bucket in aggregate totals; cohort curves isolate whether newer cohorts stick better or worse over age.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_bi_cohort_retention_2",
+    "skill_slug": "bi_cohort_retention",
+    "prompt": "Why should Month-3 retention NOT be displayed yet for users who signed up only 3 weeks ago?",
+    "options": [
+      {"key": "a", "text": "Those users haven't matured to Month 3 (right-censoring), which makes incomplete cohorts look like 0% retention"},
+      {"key": "b", "text": "3 weeks equals 3 billing months"},
+      {"key": "c", "text": "Right-censoring increases retention past 100%"},
+      {"key": "d", "text": "Month-0 users lack timestamps"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 2,
+    "explanation": "Always restrict each horizon cell `(cohort_size, active_at_period_k)` to cohorts old enough to have completed period k.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_bi_dashboard_hierarchy_1",
+    "skill_slug": "bi_dashboard_hierarchy",
+    "prompt": "On a single-screen executive dashboard, what belongs in the top-left / top band?",
+    "options": [
+      {"key": "a", "text": "Primary headline KPI cards with target/prior-period context before detailed breakdown tables below"},
+      {"key": "b", "text": "A 50-column raw transaction table"},
+      {"key": "c", "text": "3D decorative pie charts without labels"},
+      {"key": "d", "text": "Database audit hashes"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 1,
+    "explanation": "Following a summary-to-detail visual hierarchy lets decision-makers grasp overall status in seconds before drilling down.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_bi_dashboard_hierarchy_2",
+    "skill_slug": "bi_dashboard_hierarchy",
+    "prompt": "Why does showing a standalone metric like 'Orders: 4,120' without comparison context limit executive action?",
+    "options": [
+      {"key": "a", "text": "Without target, prior period, or rate benchmark, viewers cannot tell if 4,120 is healthy growth or an acute miss"},
+      {"key": "b", "text": "Numbers above 1,000 require pie charts"},
+      {"key": "c", "text": "Filters fail when comparisons are absent"},
+      {"key": "d", "text": "Dashboards cannot render whole integers"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 1,
+    "explanation": "Pairing absolute KPIs with explicit `% vs last period` or `% vs plan` anchors judgment immediately.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_bi_root_cause_breakdown_1",
+    "skill_slug": "bi_root_cause_breakdown",
+    "prompt": "Overall average checkout latency rose from 200ms to 320ms. Splitting by region shows EU stayed 190ms while India rose from 210ms to 520ms. What next?",
+    "options": [
+      {"key": "a", "text": "Inspect India-scoped sub-segments (payment gateway, carrier, app version) rather than shipping global changes"},
+      {"key": "b", "text": "Revert EU servers immediately"},
+      {"key": "c", "text": "Hide India rows to restore 200ms overall mean"},
+      {"key": "d", "text": "Stop measuring latency completely"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 1,
+    "explanation": "Structured dimension drilldowns isolate where variance originates before taking targeted action.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_bi_root_cause_breakdown_2",
+    "skill_slug": "bi_root_cause_breakdown",
+    "prompt": "In root-cause variance analysis (`Total Revenue = Traffic x Conversion x Avg Order Value`), what does a multiplicative KPI tree help prove?",
+    "options": [
+      {"key": "a", "text": "Which specific lever (Traffic vs Conversion vs AOV) moved most and explains the revenue gap"},
+      {"key": "b", "text": "That Correlation proves universal causation automatically"},
+      {"key": "c", "text": "That AOV and Traffic are always independent"},
+      {"key": "d", "text": "That percentages add linearly without weighting"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 2,
+    "explanation": "Decomposing composite KPIs into driver equations localizes which operational metric drove the shift.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_bi_executive_summary_1",
+    "skill_slug": "bi_executive_summary",
+    "prompt": "Which headline communicates an analytical finding most effectively to a busy stakeholder?",
+    "options": [
+      {"key": "a", "text": "\"UPI payment failures drove 68% of Monday's checkout drop; fallback routing recovers ~140 orders/week\""},
+      {"key": "b", "text": "\"Here is Query #4 exported to CSV on tab 3\""},
+      {"key": "c", "text": "\"We ran GROUP BY gateway and made a bar chart\""},
+      {"key": "d", "text": "\"Data was messy so we removed some rows\""}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 1,
+    "explanation": "Actionable headlines lead with quantified impact, root driver, and concrete recommended decision.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_bi_executive_summary_2",
+    "skill_slug": "bi_executive_summary",
+    "prompt": "Why should an executive brief clearly note caveats (e.g., partial tracking outage or small sample n=18) alongside the recommendation?",
+    "options": [
+      {"key": "a", "text": "Calibrated confidence prevents leaders from over-committing budget on noisy or incomplete evidence"},
+      {"key": "b", "text": "Caveats replace the need for clean data"},
+      {"key": "c", "text": "Stakeholders prefer long SQL listings over recommendations"},
+      {"key": "d", "text": "Mentioning small n hides bias automatically"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 1,
+    "explanation": "Credible recommendations quantify uncertainty and key assumptions candidly without hiding limits.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_bi_data_ethics_bias_1",
+    "skill_slug": "bi_data_ethics_bias",
+    "prompt": "A placement dashboard publishes exact completion rates for a 3-student specialized minor alongside the 100-student college total. What privacy flaw occurs?",
+    "options": [
+      {"key": "a", "text": "Small cell publication (n < 5) risks re-identifying individual students, especially via complement subtraction"},
+      {"key": "b", "text": "Rates above 50% violate SQL typing"},
+      {"key": "c", "text": "A 3-student group makes pie charts spin slowly"},
+      {"key": "d", "text": "No flaw exists if names are replaced with codes"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 2,
+    "explanation": "Small-cell (<5) and complementary differencing protection prevents individual outcomes from being deduced from institutional tables.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  },
+  {
+    "slug": "chk_bi_data_ethics_bias_2",
+    "skill_slug": "bi_data_ethics_bias",
+    "prompt": "If a support bonus rewards agents solely on shortest average call duration, what unintended risk ('Goodhart's Law') emerges?",
+    "options": [
+      {"key": "a", "text": "Agents may rush or prematurely hang up on complex issues, inflating repeat tickets while the KPI looks improved"},
+      {"key": "b", "text": "Average call duration stops being numeric"},
+      {"key": "c", "text": "SQL indexes slow down"},
+      {"key": "d", "text": "Repeat callers guarantee higher customer trust"}
+    ],
+    "correct_option_key": "a",
+    "difficulty": 2,
+    "explanation": "Single-metric targets without guardrail metrics (like 7-day repeat contact rate or resolution CSAT) incentivize metric gaming.",
+    "status": "DRAFT",
+    "source_author_note": "Original Stage 2 comprehension check authored by PrepAI team."
+  }
+]

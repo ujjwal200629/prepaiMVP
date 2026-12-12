@@ -52,14 +52,15 @@
 | Method & Path | Role | Purpose |
 | :--- | :--- | :--- |
 | `GET/PUT /api/v1/student/profile` | `student` | Consent-gated track goal (`data_analyst`) & `daily_minutes_budget` (`15..60`, no free-text cohort) |
-| `POST /api/v1/student/diagnostic/start` | `student` | Starts or resumes `in_progress` diagnostic (14-day retake limit = `429 Retry-After`; omits `correct_option_key`/`explanation`; randomized options; sets `draft_content_banner`) |
+| `POST /api/v1/student/diagnostic/start` | `student` | Starts or resumes `in_progress` diagnostic (14-day retake limit returns HTTP `409 Conflict` with `code="RETAKE_COOLDOWN_ACTIVE"`, `next_allowed_at`, `next_allowed_date`, `retry_after_seconds`; omits `correct_option_key`/`explanation`; randomized options; sets `draft_content_banner`) |
 | `GET /api/v1/student/diagnostic/history` | `student` | Returns full baseline diagnostic attempt history |
 | `GET /api/v1/student/diagnostic/{attempt_id}` | `student` | Loads attempt questions + saved draft answers (post-submit includes explanations only after submission) |
 | `PATCH /api/v1/student/diagnostic/{attempt_id}/save` | `student` | Saves partial answers in-progress without grading |
 | `POST /api/v1/student/diagnostic/{attempt_id}/submit` | `student` | Deterministic grader -> stores provisional pillar bands & qualifying `>=3`-item skill signals (`DRAFT` gated in prod) |
-| `GET /api/v1/student/roadmap` | `student` | Topological Data Analyst skill DAG (`48` skills in dev/demo; `APPROVED` only in prod) with Stage `0..4` (`not_tested` = Stage 0, `confidence=null`) |
+| `GET /api/v1/student/roadmap` | `student` | Topological Data Analyst skill DAG (`48` skills in dev/demo; `APPROVED` only in prod) with Stage `0..4` (`not_tested` = Stage 0, `confidence=null`) and `stage2_method` |
 | `GET/POST /api/v1/student/plan/today` & `/plan/recompute` | `student` | Deterministic `<= 4`-item daily plan fitting budget with human-readable `reason_text` (supersedes stale cached `DRAFT` plans in production) |
-| `POST /api/v1/student/skills/{skill_id}/complete-learning` | `student` | Promotes skill to Stage 2 (`learning_completed`) only after passing a deterministic comprehension check question |
+| `GET /api/v1/student/skills/{skill_id}/check-item` | `student` | Serves one randomized item from separate `skill_check_items` bank (hides answer/explanation; returns `attempts_remaining`; returns HTTP `409 LEARNING_CHECK_COOLDOWN_ACTIVE` if retry cooldown active) |
+| `POST /api/v1/student/skills/{skill_id}/complete-learning` | `student` | Promotes skill to Stage 2 (`learning_completed`, `stage2_method='check_passed'`) using `check_item_id` from `skill_check_items` (rejects diagnostic questions with `400 INVALID_LEARNING_CHECK`; enforces `3`-attempt limit + `15m` retry cooldown via HTTP `409`) |
 | `POST/GET /api/v1/university/departments` | `university_admin` (write) / `university_*` (read) | Admin-controlled department list inside tenant |
 | `POST/GET /api/v1/university/batches` | `university_admin` (write) / `university_*` (read) | Admin-controlled batch list inside tenant |
 | `PATCH /api/v1/university/assignments` | `university_admin` | Assigns verified student to controlled `department_id` / `batch_id` (audit-logged) |

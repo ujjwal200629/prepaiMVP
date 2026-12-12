@@ -27,11 +27,18 @@ def deterministic_catalog_id(kind: str, slug: str) -> uuid.UUID:
 
 
 def load_seed_bundle(seed_dir: Path) -> dict[str, list[dict[str, Any]]]:
-    """Load skills, diagnostic questions, and curated resources JSON seeds."""
+    """Load skills, diagnostic questions, Stage 2 check items, and curated resources JSON seeds."""
     skills = json.loads((seed_dir / "skills_v1.json").read_text(encoding="utf-8"))
     questions = json.loads((seed_dir / "diagnostic_questions_v1.json").read_text(encoding="utf-8"))
     resources = json.loads((seed_dir / "curated_resources_v1.json").read_text(encoding="utf-8"))
-    return {"skills": skills, "questions": questions, "resources": resources}
+    check_path = seed_dir / "skill_check_items_v1.json"
+    check_items = json.loads(check_path.read_text(encoding="utf-8")) if check_path.exists() else []
+    return {
+        "skills": skills,
+        "questions": questions,
+        "check_items": check_items,
+        "resources": resources,
+    }
 
 
 def validate_skill_dag(skills: list[dict[str, Any]]) -> list[str]:
@@ -142,13 +149,26 @@ def sync_catalog_to_db(
     seed_dir: Path,
     verify_postgres: bool = True,
 ) -> dict[str, int]:
-    """Validate DAG + SQL answer keys, then idempotently upsert catalog seeds via prepai_migrator."""
+    """Validate DAG + SQL answer keys, then idempotently upsert catalog seeds via prepai_migrator.
+
+    New items always enter as DRAFT. If an APPROVED item's content (or prerequisites/tags) changes,
+    PostgreSQL triggers automatically revert it to DRAFT and clear approval metadata.
+    """
     bundle = load_seed_bundle(seed_dir)
     skills = bundle["skills"]
     questions = bundle["questions"]
+    check_items = bundle["check_items"]
     resources = bundle["resources"]
 
     topo = validate_skill_dag(skills)
+
+    diag_prompts = {q["prompt"].strip().lower() for q in questions}
+    diag_slugs = {q["slug"] for q in questions}
+    for chk in check_items:
+        if chk["slug"] in diag_slugs or chk["prompt"].strip().lower() in diag_prompts:
+            raise ValueError(
+                f"Check item {chk['slug']!r} must not reuse diagnostic question slug or prompt."
+            )
 
     # Validate SQL examples against SQLite (+ optional PG savepoint) prior to touching tables
     with migrator_engine.connect() as vconn:
@@ -169,7 +189,7 @@ def sync_catalog_to_db(
     by_slug = {s["slug"]: s for s in skills}
 
     with migrator_engine.begin() as conn:
-        # 1. Skills in topological order
+        # 1. Skills in topological order (preserve existing APPROVED iff trigger sees unchanged content hash)
         for slug in topo:
             s = by_slug[slug]
             sid = skill_id_by_slug[slug]
@@ -177,7 +197,7 @@ def sync_catalog_to_db(
                 text(
                     """
                     INSERT INTO skills (id, track, slug, name, pillar, difficulty, is_core, estimated_mins, status, author_note)
-                    VALUES (:id, :track, :slug, :name, :pillar, :diff, :core, :mins, :status, :note)
+                    VALUES (:id, :track, :slug, :name, :pillar, :diff, :core, :mins, 'DRAFT', :note)
                     ON CONFLICT (slug) DO UPDATE SET
                         track = EXCLUDED.track,
                         name = EXCLUDED.name,
@@ -185,7 +205,7 @@ def sync_catalog_to_db(
                         difficulty = EXCLUDED.difficulty,
                         is_core = EXCLUDED.is_core,
                         estimated_mins = EXCLUDED.estimated_mins,
-                        status = EXCLUDED.status,
+                        status = CASE WHEN skills.status = 'APPROVED' THEN 'APPROVED' ELSE 'DRAFT' END,
                         author_note = EXCLUDED.author_note
                     """
                 ),
@@ -198,31 +218,48 @@ def sync_catalog_to_db(
                     "diff": int(s["difficulty"]),
                     "core": bool(s.get("is_core", False)),
                     "mins": int(s.get("estimated_mins", 20)),
-                    "status": s.get("status", "DRAFT"),
                     "note": s.get("author_note", ""),
                 },
             )
 
-        # 2. Skill prerequisites (sync edges cleanly)
-        conn.execute(
-            text("DELETE FROM skill_prerequisites WHERE skill_id = ANY(CAST(:sids AS uuid[]))"),
-            {"sids": [str(sid) for sid in skill_id_by_slug.values()]},
-        )
+        # 2. Skill prerequisites (diff edges cleanly so unchanged edges keep APPROVED skills intact)
+        existing_prereqs = {
+            (r["skill_id"], r["prerequisite_skill_id"]): r["strength"]
+            for r in conn.execute(
+                text(
+                    "SELECT skill_id, prerequisite_skill_id, strength "
+                    "FROM skill_prerequisites WHERE skill_id = ANY(CAST(:sids AS uuid[]))"
+                ),
+                {"sids": [str(sid) for sid in skill_id_by_slug.values()]},
+            ).mappings().all()
+        }
+        desired_prereqs: dict[tuple[uuid.UUID, uuid.UUID], str] = {}
         for slug in topo:
             s = by_slug[slug]
             sid = skill_id_by_slug[slug]
             for prereq in s.get("prerequisites", []):
                 p_slug = prereq["slug"] if isinstance(prereq, dict) else str(prereq)
                 strength = prereq.get("strength", "must_have") if isinstance(prereq, dict) else "must_have"
+                desired_prereqs[(sid, skill_id_by_slug[p_slug])] = strength
+
+        for sid, pid in set(existing_prereqs) - set(desired_prereqs):
+            conn.execute(
+                text("DELETE FROM skill_prerequisites WHERE skill_id = :sid AND prerequisite_skill_id = :pid"),
+                {"sid": str(sid), "pid": str(pid)},
+            )
+        for pair, strength in desired_prereqs.items():
+            if existing_prereqs.get(pair) != strength:
+                sid, pid = pair
                 conn.execute(
                     text(
                         "INSERT INTO skill_prerequisites (skill_id, prerequisite_skill_id, strength) "
-                        "VALUES (:sid, :pid, :str)"
+                        "VALUES (:sid, :pid, :str) "
+                        "ON CONFLICT (skill_id, prerequisite_skill_id) DO UPDATE SET strength = EXCLUDED.strength"
                     ),
-                    {"sid": str(sid), "pid": str(skill_id_by_slug[p_slug]), "str": strength},
+                    {"sid": str(sid), "pid": str(pid), "str": strength},
                 )
 
-        # 3. Questions + question_skills
+        # 3. Diagnostic questions + question_skills (diff tags cleanly)
         for q in questions:
             qid = deterministic_catalog_id("question", q["slug"])
             conn.execute(
@@ -234,7 +271,7 @@ def sync_catalog_to_db(
                     )
                     VALUES (
                         :id, :track, :slug, :qtype, :pillar, :prompt, CAST(:opts AS jsonb), :ans,
-                        :diff, :exp, CAST(:sqlv AS jsonb), :status, :note
+                        :diff, :exp, CAST(:sqlv AS jsonb), 'DRAFT', :note
                     )
                     ON CONFLICT (slug) DO UPDATE SET
                         track = EXCLUDED.track,
@@ -246,7 +283,7 @@ def sync_catalog_to_db(
                         difficulty = EXCLUDED.difficulty,
                         explanation = EXCLUDED.explanation,
                         sql_verification_json = EXCLUDED.sql_verification_json,
-                        status = EXCLUDED.status,
+                        status = CASE WHEN questions.status = 'APPROVED' THEN 'APPROVED' ELSE 'DRAFT' END,
                         source_author_note = EXCLUDED.source_author_note
                     """
                 ),
@@ -262,24 +299,69 @@ def sync_catalog_to_db(
                     "diff": int(q["difficulty"]),
                     "exp": q["explanation"],
                     "sqlv": json.dumps(q["sql_verification"]) if q.get("sql_verification") else None,
-                    "status": q.get("status", "DRAFT"),
                     "note": q["source_author_note"],
                 },
             )
-            conn.execute(
-                text("DELETE FROM question_skills WHERE question_id = :qid"),
-                {"qid": str(qid)},
+            existing_qskills = set(
+                conn.execute(
+                    text("SELECT skill_id FROM question_skills WHERE question_id = :qid"),
+                    {"qid": str(qid)},
+                ).scalars().all()
             )
-            for s_slug in q["skill_slugs"]:
+            desired_qskills = {skill_id_by_slug[s_slug] for s_slug in q["skill_slugs"]}
+            for rm_sid in existing_qskills - desired_qskills:
+                conn.execute(
+                    text("DELETE FROM question_skills WHERE question_id = :qid AND skill_id = :sid"),
+                    {"qid": str(qid), "sid": str(rm_sid)},
+                )
+            for add_sid in desired_qskills - existing_qskills:
                 conn.execute(
                     text(
                         "INSERT INTO question_skills (question_id, skill_id, weight) "
                         "VALUES (:qid, :sid, 1.00)"
                     ),
-                    {"qid": str(qid), "sid": str(skill_id_by_slug[s_slug])},
+                    {"qid": str(qid), "sid": str(add_sid)},
                 )
 
-        # 4. Curated resources
+        # 4. Separate Stage 2 skill_check_items
+        for chk in check_items:
+            cid = deterministic_catalog_id("check_item", chk["slug"])
+            conn.execute(
+                text(
+                    """
+                    INSERT INTO skill_check_items (
+                        id, skill_id, slug, prompt, options_json, correct_option_key,
+                        difficulty, explanation, status, source_author_note
+                    )
+                    VALUES (
+                        :id, :sid, :slug, :prompt, CAST(:opts AS jsonb), :ans,
+                        :diff, :exp, 'DRAFT', :note
+                    )
+                    ON CONFLICT (slug) DO UPDATE SET
+                        skill_id = EXCLUDED.skill_id,
+                        prompt = EXCLUDED.prompt,
+                        options_json = EXCLUDED.options_json,
+                        correct_option_key = EXCLUDED.correct_option_key,
+                        difficulty = EXCLUDED.difficulty,
+                        explanation = EXCLUDED.explanation,
+                        status = CASE WHEN skill_check_items.status = 'APPROVED' THEN 'APPROVED' ELSE 'DRAFT' END,
+                        source_author_note = EXCLUDED.source_author_note
+                    """
+                ),
+                {
+                    "id": str(cid),
+                    "sid": str(skill_id_by_slug[chk["skill_slug"]]),
+                    "slug": chk["slug"],
+                    "prompt": chk["prompt"],
+                    "opts": json.dumps(chk["options"]),
+                    "ans": chk["correct_option_key"],
+                    "diff": int(chk["difficulty"]),
+                    "exp": chk["explanation"],
+                    "note": chk["source_author_note"],
+                },
+            )
+
+        # 5. Curated resources
         for r in resources:
             rid = deterministic_catalog_id("resource", r["slug"])
             conn.execute(
@@ -288,7 +370,7 @@ def sync_catalog_to_db(
                     INSERT INTO curated_resources (
                         id, skill_id, slug, title, url, source_type, duration_mins, difficulty, metadata_note, status
                     )
-                    VALUES (:id, :sid, :slug, :title, :url, :stype, :mins, :diff, :meta, :status)
+                    VALUES (:id, :sid, :slug, :title, :url, :stype, :mins, :diff, :meta, 'DRAFT')
                     ON CONFLICT (slug) DO UPDATE SET
                         skill_id = EXCLUDED.skill_id,
                         title = EXCLUDED.title,
@@ -297,7 +379,7 @@ def sync_catalog_to_db(
                         duration_mins = EXCLUDED.duration_mins,
                         difficulty = EXCLUDED.difficulty,
                         metadata_note = EXCLUDED.metadata_note,
-                        status = EXCLUDED.status
+                        status = CASE WHEN curated_resources.status = 'APPROVED' THEN 'APPROVED' ELSE 'DRAFT' END
                     """
                 ),
                 {
@@ -310,8 +392,12 @@ def sync_catalog_to_db(
                     "mins": int(r["duration_mins"]),
                     "diff": int(r["difficulty"]),
                     "meta": r.get("metadata_note", ""),
-                    "status": r.get("status", "DRAFT"),
                 },
             )
 
-    return {"skills": len(skills), "questions": len(questions), "resources": len(resources)}
+    return {
+        "skills": len(skills),
+        "questions": len(questions),
+        "check_items": len(check_items),
+        "resources": len(resources),
+    }

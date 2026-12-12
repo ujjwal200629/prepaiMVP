@@ -227,12 +227,18 @@ def apply_complementary_suppression(
             x["completion_suppression_reason"] = "complementary_privacy_suppression"
 
     while True:
+        all_comp_sup = [x for x in out if x["completion_suppressed"]]
         comp_sup_visible = [x for x in visible_groups if x["completion_suppressed"]]
         comp_ok_visible = [x for x in visible_groups if not x["completion_suppressed"]]
-        if not comp_sup_visible or not comp_ok_visible:
+        if not all_comp_sup or not comp_ok_visible:
             break
-        sup_comp_sum = sum(x["_raw_completed"] for x in comp_sup_visible)
-        if len(comp_sup_visible) == 1 or (0 < sup_comp_sum < min_size):
+        sup_comp_sum = sum(x["_raw_completed"] for x in all_comp_sup)
+        sup_inc_sum = sum(x["_raw_total"] - x["_raw_completed"] for x in all_comp_sup)
+        if (
+            len(comp_sup_visible) == 1
+            or (0 < sup_comp_sum < min_size)
+            or (0 < sup_inc_sum < min_size)
+        ):
             smallest_ok = min(comp_ok_visible, key=lambda x: x["_raw_total"])
             smallest_ok["completion_suppressed"] = True
             smallest_ok["completion_suppression_reason"] = "complementary_privacy_suppression"

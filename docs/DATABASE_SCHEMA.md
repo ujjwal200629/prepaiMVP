@@ -41,18 +41,18 @@
   - `email_otps` (`id`, `tenant_id`, `user_id`, `purpose`, `key_id`, `otp_hash`, `attempts`, `max_attempts`, `expires_at`, `consumed_at`).
 - **Slice 1.3b+:** `invites`, `consent_records.policy_text_sha256`, `student_profiles` (deferred outbox `events` & `jobs` in Phase 2 unless required).
 
-### Phase 2 (Thin Slice — Implemented via `0006_phase2_learning_core`): Skill Graph, Diagnostic, Evidence, Planner & Controlled Taxonomy
-- **Global Curated Catalog (`SELECT`-only for `prepai_app` & `prepai_platform`, writable only by `prepai_migrator`):**
-  - `skills` (`id`, `track`, `slug`, `name`, `pillar`, `difficulty`, `is_core`, `estimated_mins`, `status` [`DRAFT` | `APPROVED`], `author_note`) — 48 Data Analyst skills seeded as `DRAFT`.
-  - `skill_prerequisites` (`skill_id`, `prerequisite_skill_id`, `strength` [`must_have` | `recommended`]) with `ck_skill_prereq_not_self` AND Postgres trigger `prevent_skill_prerequisite_cycle` enforcing DAG invariants in DB.
-  - `questions` (`id`, `track`, `slug`, `q_type`, `pillar`, `prompt`, `options_json`, `correct_option_key`, `difficulty`, `explanation`, `sql_verification_json`, `status`, `source_author_note`) & `question_skills` (`question_id`, `skill_id`, `weight`) — 24 diagnostic items seeded as `DRAFT`.
-  - `curated_resources` (`id`, `skill_id`, `slug`, `title`, `url`, `source_type`, `duration_mins`, `difficulty`, `metadata_note`, `status`) — 28 official linkable resources seeded as `DRAFT`.
+### Phase 2 (Thin Slice — Implemented via `0006_phase2_learning_core` & `0007_phase2_checks_approvals`): Skill Graph, Diagnostic, Separate Stage 2 Check Bank, Approvals, Planner & Controlled Taxonomy
+- **Global Curated Catalog (`SELECT`-only for `prepai_app` & `prepai_platform`, writable only by `prepai_migrator`; hash-locked approval & auto-revert):**
+  - `skills`, `questions`, `skill_check_items` (`96` separate Stage 2 comprehension checks, `2` per skill — never shared with `questions`), and `curated_resources` (`28` links) all start as `DRAFT` and carry `content_sha256`, `approved_by`, `approved_at`, `approved_content_sha256`.
+  - PostgreSQL `CHECK` constraints forbid `status = 'APPROVED'` unless reviewer name, approval date, and matching 64-char SHA-256 hash exist (`prepai_migrator`-only CLI `scripts/approve_content.py`). `BEFORE INSERT OR UPDATE` triggers + `AFTER` edge/tag triggers automatically revert any modified `APPROVED` item back to `DRAFT` and log to `content_approval_events`.
+  - `skill_prerequisites` (`ck_skill_prereq_not_self` + `prevent_skill_prerequisite_cycle` DAG trigger) & `question_skills`.
 - **Tenant-Scoped Learning & Controlled Analytics (all carry `tenant_id` with `enable_scoped_tenant_rls`):**
   - `tenant_departments` & `tenant_batches` (admin-controlled taxonomy replacing free-text cohort labels; composite unique keys `(tenant_id, id)` prevent cross-tenant FK assignment).
   - `student_profiles` (`id`, `tenant_id`, `user_id`, `target_track`, `daily_minutes_budget` `15..60`, `department_id`, `batch_id` via composite tenant FKs, `goal_confirmed_at`, `deleted_at`).
   - `diagnostic_attempts` (`id`, `tenant_id`, `student_id`, `track`, `status` [`in_progress` | `submitted`], `question_order_json` [persisted shuffled options], `draft_answers_json`, `overall_score_pct`, `pillar_scores_json`, `content_mode`, `started_at`, `last_saved_at`, `submitted_at`) & `attempt_answers` (immutable submitted answers).
+  - `skill_check_attempts` (append-only `SELECT, INSERT` per student/skill recording attempts against `skill_check_items` to enforce `learning_check_max_attempts = 3` and `learning_check_retry_cooldown_minutes = 15`).
   - `student_pillar_diagnostics` (append-only provisional pillar snapshots with `items_tested`, `items_correct`, `score_pct`, `provisional_band`).
-  - `student_skill_evidence` (`stage` `NULL` or Stage 1..4, `confidence` `NULL` when untested, separate `diagnostic_signal` / `diagnostic_score_pct` / `diagnostic_scope`, DB constraints `ck_sse_baseline_never_stages_2_to_4` blocking baseline promotion to Stages 2–4 and `ck_sse_no_empty_untested_row` blocking empty untested rows) & `evidence_records` (immutable proof chain).
+  - `student_skill_evidence` (`stage` `NULL` or Stage 1..4, `stage2_method` [`check_passed` | `other`], `confidence` `NULL` when untested, separate `diagnostic_signal` / `diagnostic_score_pct` / `diagnostic_scope`, DB constraints `ck_sse_baseline_never_stages_2_to_4`, `ck_sse_no_empty_untested_row`, `ck_sse_stage2_requires_method`) & `evidence_records` (immutable proof chain also carrying `stage2_method`).
   - `daily_plans` (`id`, `tenant_id`, `student_id`, `plan_date`, `budget_mins`, `total_planned_mins`, `status`, `content_mode`) & `daily_plan_items` (`item_order BETWEEN 1 AND 4`, `skill_id`, `resource_id`, `item_type`, `estimated_mins`, `priority_score`, `reason_text`, `completed_at`).
 
 *Deferred from Thin Phase 2 to Phase 2B:* `notes`, `embeddings` (`pgvector` + FTS), `competency_snapshots`, `agent_runs`, `approvals`, `events`/`jobs` outbox, and `content_flags`.

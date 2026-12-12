@@ -13,7 +13,7 @@ Every `(student_id, skill_id)` pair begins unassessed (**Stage `0` / `not_tested
 | :---: | :--- | :--- | :--- |
 | **0** | `NULL` (`not_tested`) | Skill has no verified evidence yet (**no row** or `stage IS NULL`; `confidence IS NULL`) | Default state before diagnostic or when fewer than 3 directly tested items exist; never backfilled as `self_reported` |
 | **1** | `self_reported` | Optional explicit student self-rating during onboarding | Explicit onboarding self-rating (`verifier_type = 'self'`) |
-| **2** | `learning_completed` | Student engaged with curated resource and passed a deterministic comprehension check question | Passing comprehension check via `/api/v1/student/skills/{skill_id}/complete-learning` (`verifier_type = 'system_rule'`; never from resource click alone) |
+| **2** | `learning_completed` | Student engaged with curated resource and passed a separate comprehension check item | Passing separate `skill_check_items` check via `GET /api/v1/student/skills/{skill_id}/check-item` + `POST .../complete-learning` (`3`-attempt batch limit, `15m` retry cooldown, diagnostic questions strictly rejected; `stage2_method` recorded as `'check_passed'` vs `'other'` on both `student_skill_evidence` and `evidence_records`) |
 | **3** | `assessment_verified` | Student passed original anti-copy MCQ and/or deterministic SQL sandbox check | `attempt_answers` in Phase 3 calibrated assessment (`verifier_type = 'system_rule'`) |
 | **4** | `practically_demonstrated` | Student applied the skill in a milestone-verified project + passed defence review | Approved `student_projects` milestone + defence verification (`verifier_type = 'human' | 'rubric_verified'`) |
 

@@ -172,6 +172,8 @@ def _upsert_env_file(
         "AUDIT_FAILED_LOGIN_WINDOW_SECONDS=60\n"
         "DEMO_MODE=false\n"
         "DIAGNOSTIC_RETAKE_COOLDOWN_DAYS=14\n"
+        "LEARNING_CHECK_MAX_ATTEMPTS=3\n"
+        "LEARNING_CHECK_RETRY_COOLDOWN_MINUTES=15\n"
     )
     path.write_text(content, encoding="utf-8")
 

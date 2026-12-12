@@ -50,6 +50,7 @@ def _cleanup_tenant(migrator_engine, tid: uuid.UUID) -> None:
             "audit_logs",
             "consent_records",
             "refresh_sessions",
+            "skill_check_attempts",
             "daily_plan_items",
             "daily_plans",
             "evidence_records",
@@ -358,6 +359,220 @@ def test_student_roadmap_and_plan_content_gating_and_role_boundaries() -> None:
             assert prod_plan.status_code == 200
             assert prod_plan.json()["draft_content_banner"] is False
             assert prod_plan.json()["items"] == []
+    finally:
+        _cleanup_tenant(migrator_engine, tid)
+        migrator_engine.dispose()
+
+
+def test_diagnostic_cooldown_returns_409_and_stage2_api_rejects_diag_items_and_enforces_cooldown() -> None:
+    """Diagnostic retake cooldown returns HTTP 409 with next_allowed_date; Stage 2 API uses check bank, rejects diag Qs, and throttles retries."""
+    settings = get_settings().model_copy(update={"app_env": "development"})
+    migrator_engine = create_engine(settings.migration_database_url, future=True)
+    sync_catalog_to_db(migrator_engine, seed_dir=SEED_DIR, verify_postgres=False)
+
+    tid = uuid.uuid4()
+    slug = f"cool-{tid.hex[:8]}"
+    try:
+        _seed_user(migrator_engine, tenant_id=tid, slug=slug, email="stu@cool.edu", role="student")
+        app = create_app(settings=settings)
+        with TestClient(app, base_url="https://testserver") as client:
+            tok = client.post(
+                "/api/v1/auth/login",
+                json={"tenant_slug": slug, "email": "stu@cool.edu", "password": "StrongTestPass123!"},
+            ).json()["access_token"]
+            hdr = {"Authorization": f"Bearer {tok}"}
+            assert client.post("/api/v1/student/consent", headers=hdr, json={"purpose": "core_analytics", "granted": True}).status_code == 201
+
+            # Submit diagnostic once -> immediate retry must return HTTP 409 with machine-readable code & next_allowed_date
+            start1 = client.post("/api/v1/student/diagnostic/start", headers=hdr)
+            assert start1.status_code == 200
+            aid1 = start1.json()["attempt_id"]
+            diag_q0 = start1.json()["questions"][0]
+            sub1 = client.post(
+                f"/api/v1/student/diagnostic/{aid1}/submit",
+                headers=hdr,
+                json={"answers": {diag_q0["question_id"]: diag_q0["options"][0]["key"]}},
+            )
+            assert sub1.status_code == 200
+
+            retake = client.post("/api/v1/student/diagnostic/start", headers=hdr)
+            assert retake.status_code == 409
+            err = retake.json()["error"]
+            assert err["code"] == "RETAKE_COOLDOWN_ACTIVE"
+            assert err["next_allowed_date"]
+            assert err["next_allowed_at"]
+            assert int(err["retry_after_seconds"]) >= 1
+
+            # Stage 2 check endpoint -> separate check item; reject diagnostic question ID; 3 failures -> 409 cooldown
+            with migrator_engine.connect() as conn:
+                skill_row = conn.execute(
+                    text("SELECT id, slug FROM skills WHERE slug = 'sql_select_where'")
+                ).mappings().one()
+                sid = str(skill_row["id"])
+                diag_qid = str(
+                    conn.execute(
+                        text("SELECT id FROM questions WHERE slug = 'q_sql_where_and_or'")
+                    ).scalar_one()
+                )
+
+            chk_get = client.get(f"/api/v1/student/skills/{sid}/check-item", headers=hdr)
+            assert chk_get.status_code == 200
+            chk_body = chk_get.json()
+            assert chk_body["draft_content_banner"] is True
+            assert "correct_option_key" not in chk_body["check_item"]
+            assert "explanation" not in chk_body["check_item"]
+            chk_id = chk_body["check_item"]["check_item_id"]
+
+            # Passing a diagnostic question ID MUST fail
+            bad_reuse = client.post(
+                f"/api/v1/student/skills/{sid}/complete-learning",
+                headers=hdr,
+                json={"check_item_id": diag_qid, "selected_option_key": "a"},
+            )
+            assert bad_reuse.status_code == 400
+            assert bad_reuse.json()["error"]["code"] == "INVALID_LEARNING_CHECK"
+
+            with migrator_engine.connect() as conn:
+                ans_key = conn.execute(
+                    text("SELECT correct_option_key FROM skill_check_items WHERE id = :id"),
+                    {"id": chk_id},
+                ).scalar_one()
+            wrong = "b" if ans_key != "b" else "c"
+
+            for _ in range(settings.learning_check_max_attempts):
+                r_fail = client.post(
+                    f"/api/v1/student/skills/{sid}/complete-learning",
+                    headers=hdr,
+                    json={"check_item_id": chk_id, "selected_option_key": wrong},
+                )
+                assert r_fail.status_code == 200 and r_fail.json()["passed"] is False
+
+            r_cool = client.post(
+                f"/api/v1/student/skills/{sid}/complete-learning",
+                headers=hdr,
+                json={"check_item_id": chk_id, "selected_option_key": ans_key},
+            )
+            assert r_cool.status_code == 409
+            c_err = r_cool.json()["error"]
+            assert c_err["code"] == "LEARNING_CHECK_COOLDOWN_ACTIVE"
+            assert c_err["next_allowed_at"]
+            assert c_err["next_allowed_date"]
+    finally:
+        _cleanup_tenant(migrator_engine, tid)
+        migrator_engine.dispose()
+
+
+def test_overlapping_department_and_batch_groups_prevent_differencing_recovery() -> None:
+    """Concrete overlapping cohort test: one group < 5 cannot be recovered by subtracting published numbers (totals or completions)."""
+    settings = get_settings().model_copy(update={"app_env": "development"})
+    migrator_engine = create_engine(settings.migration_database_url, future=True)
+    sync_catalog_to_db(migrator_engine, seed_dir=SEED_DIR, verify_postgres=False)
+
+    tid = uuid.uuid4()
+    slug = f"ovl-{tid.hex[:8]}"
+    try:
+        _seed_user(migrator_engine, tenant_id=tid, slug=slug, email="tpo@ovl.edu", role="university_admin")
+        # Concrete 22-student overlapping population across 4 Departments & 2 Batches:
+        #   - Dept CSE: 6 (all in Batch 2026, 6 completed)
+        #   - Dept BIO: 7 (4 in Batch 2026, 3 in Batch 2027, 7 completed)
+        #   - Dept ECE: 5 (all 5 in Batch 2027, 0 completed)
+        #   - Dept IT:  4 (< 5! 1 in Batch 2026, 3 in Batch 2027, 2 completed)
+        # Totals check:
+        #   overall = 22, completed = 15 (incomplete = 7 >= 5 -> overall publishes 22 and 15)
+        #   by_department: IT=4 (<5) -> suppressed; ECE=5 (smallest >=5) -> total+completion complement-suppressed!
+        #     Hidden completed in {IT, ECE} = 2 + 0 = 2 (<5!) -> MUST ALSO suppress CSE completed (smallest visible comp_ok)!
+        #   by_batch (overlaps departments!): Batch 2026 = 11 (>=5), Batch 2027 = 11 (>=5), completed 11 / 4!
+        #     Wait: in Batch 2027 completed = 4 (<5) -> both batches completion-suppressed!
+        dept_plan = [
+            ("cse", 6, "2026", True),
+            ("bio_a", 4, "2026", True),
+            ("bio_b", 3, "2027", True),
+            ("ece", 5, "2027", False),
+            ("it_a", 1, "2026", True),
+            ("it_b1", 1, "2027", True),
+            ("it_b2", 2, "2027", False),
+        ]
+        created_by_bucket: dict[str, list[uuid.UUID]] = {}
+        submitted_students: list[uuid.UUID] = []
+        idx = 0
+        for bkey, count, _batch, is_comp in dept_plan:
+            created_by_bucket[bkey] = []
+            for _ in range(count):
+                idx += 1
+                uid = _seed_user(migrator_engine, tenant_id=tid, slug=slug, email=f"s{idx}@ovl.edu", role="student")
+                created_by_bucket[bkey].append(uid)
+                if is_comp:
+                    submitted_students.append(uid)
+
+        with migrator_engine.begin() as conn:
+            set_tenant_context(conn, tid)
+            for sid in submitted_students:
+                conn.execute(
+                    text(
+                        "INSERT INTO diagnostic_attempts (id, tenant_id, student_id, track, status, question_order_json, submitted_at) "
+                        "VALUES (:aid, :tid, :sid, 'data_analyst', 'submitted', '[]'::jsonb, now())"
+                    ),
+                    {"aid": str(uuid.uuid4()), "tid": str(tid), "sid": str(sid)},
+                )
+
+        app = create_app(settings=settings)
+        with TestClient(app, base_url="https://testserver") as client:
+            adm_tok = client.post(
+                "/api/v1/auth/login",
+                json={"tenant_slug": slug, "email": "tpo@ovl.edu", "password": "StrongTestPass123!"},
+            ).json()["access_token"]
+            hdr = {"Authorization": f"Bearer {adm_tok}"}
+
+            d_cse = client.post("/api/v1/university/departments", headers=hdr, json={"code": "CSE", "name": "CSE"}).json()["id"]
+            d_bio = client.post("/api/v1/university/departments", headers=hdr, json={"code": "BIO", "name": "BIO"}).json()["id"]
+            d_ece = client.post("/api/v1/university/departments", headers=hdr, json={"code": "ECE", "name": "ECE"}).json()["id"]
+            d_it = client.post("/api/v1/university/departments", headers=hdr, json={"code": "IT", "name": "IT"}).json()["id"]
+            b_2026 = client.post("/api/v1/university/batches", headers=hdr, json={"code": "2026", "label": "2026"}).json()["id"]
+            b_2027 = client.post("/api/v1/university/batches", headers=hdr, json={"code": "2027", "label": "2027"}).json()["id"]
+
+            mapping = {
+                "cse": (d_cse, b_2026),
+                "bio_a": (d_bio, b_2026),
+                "bio_b": (d_bio, b_2027),
+                "ece": (d_ece, b_2027),
+                "it_a": (d_it, b_2026),
+                "it_b1": (d_it, b_2027),
+                "it_b2": (d_it, b_2027),
+            }
+            for bkey, (did, bid) in mapping.items():
+                for uid in created_by_bucket[bkey]:
+                    assert client.patch(
+                        "/api/v1/university/assignments",
+                        headers=hdr,
+                        json={"student_user_id": str(uid), "department_id": did, "batch_id": bid},
+                    ).status_code == 200
+
+            an = client.get("/api/v1/university/analytics", headers=hdr).json()
+            assert "by_department_batch" not in an  # Never publish cross-tab intersection
+
+            overall_total = an["overall"]["total_students"]
+            overall_comp = an["overall"]["completed_students"]
+            assert overall_total == 22 and overall_comp == 15
+
+            depts = {d["code"]: d for d in an["by_department"]}
+            # Small group IT (n=4) and its complement ECE (n=5) are BOTH suppressed
+            assert depts["IT"]["suppressed"] is True and depts["IT"]["total_students"] is None
+            assert depts["ECE"]["suppressed"] is True and depts["ECE"]["total_students"] is None
+
+            # Subtracting published department totals cannot recover <5 (remainder 22 - 6 - 7 = 9 >= 5)
+            published_dept_totals = sum(d["total_students"] for d in depts.values() if d["total_students"] is not None)
+            assert overall_total - published_dept_totals >= 5
+
+            # Subtracting published department completions also leaves remainder >= 5 (prevents IT_comp=2 recovery!)
+            published_dept_comp = sum(d["completed_students"] for d in depts.values() if d["completed_students"] is not None)
+            assert overall_comp - published_dept_comp >= 5
+
+            # Subtracting batch numbers cannot isolate IT=4 either (2026=11, 2027=11 both cross-cut depts; completions hidden)
+            batches = {b["code"]: b for b in an["by_batch"]}
+            assert batches["2026"]["total_students"] == 11
+            assert batches["2027"]["total_students"] == 11
+            assert batches["2027"]["completion_suppressed"] is True
+            assert batches["2026"]["completion_suppressed"] is True
     finally:
         _cleanup_tenant(migrator_engine, tid)
         migrator_engine.dispose()

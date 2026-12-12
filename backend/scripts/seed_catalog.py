@@ -29,6 +29,7 @@ def main() -> None:
         print(
             f"Catalog synced cleanly: {counts['skills']} skills, "
             f"{counts['questions']} questions (SQLite+PG SQL verified), "
+            f"{counts['check_items']} Stage 2 check items, "
             f"{counts['resources']} curated resources."
         )
     finally:

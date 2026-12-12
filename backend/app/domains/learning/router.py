@@ -28,10 +28,12 @@ from app.domains.learning.diagnostic import (
     AttemptAlreadySubmittedError,
     AttemptNotFoundError,
     ContentUnavailableError,
+    LearningCheckCooldownError,
     RetakeCooldownError,
     complete_learning_check,
     get_diagnostic_attempt_view,
     get_diagnostic_history,
+    get_skill_check_item,
     save_diagnostic_draft,
     start_or_resume_diagnostic,
     submit_diagnostic_attempt,
@@ -68,9 +70,9 @@ class SubmitDiagnosticRequest(BaseModel):
 
 
 class CompleteLearningCheckRequest(BaseModel):
-    """Check question verification before promoting skill to Stage 2 learning_completed."""
+    """Separate Stage 2 check-item verification before promoting skill to learning_completed."""
 
-    question_id: uuid.UUID
+    check_item_id: uuid.UUID
     selected_option_key: str = Field(min_length=1, max_length=16)
 
 
@@ -90,10 +92,24 @@ class AssignTaxonomyRequest(BaseModel):
     batch_id: uuid.UUID | None = None
 
 
-def _err(status_code: int, code: str, message: str, request: Request, headers: dict[str, str] | None = None) -> HTTPException:
+def _err(
+    status_code: int,
+    code: str,
+    message: str,
+    request: Request,
+    headers: dict[str, str] | None = None,
+    extra: dict[str, object] | None = None,
+) -> HTTPException:
+    error_body: dict[str, object] = {
+        "code": code,
+        "message": message,
+        "request_id": getattr(request.state, "request_id", ""),
+    }
+    if extra:
+        error_body.update(extra)
     return HTTPException(
         status_code=status_code,
-        detail={"error": {"code": code, "message": message, "request_id": getattr(request.state, "request_id", "")}},
+        detail={"error": error_body},
         headers=headers,
     )
 
@@ -139,11 +155,15 @@ def student_start_diagnostic(
             )
         except RetakeCooldownError as exc:
             raise _err(
-                status.HTTP_429_TOO_MANY_REQUESTS,
+                status.HTTP_409_CONFLICT,
                 exc.code,
                 str(exc),
                 request,
-                headers={"Retry-After": str(exc.retry_after_seconds)},
+                extra={
+                    "next_allowed_at": exc.next_eligible_at.isoformat(),
+                    "next_allowed_date": exc.next_eligible_at.date().isoformat(),
+                    "retry_after_seconds": exc.retry_after_seconds,
+                },
             ) from exc
         except ContentUnavailableError as exc:
             raise _err(status.HTTP_503_SERVICE_UNAVAILABLE, exc.code, str(exc), request) from exc
@@ -265,6 +285,41 @@ def student_plan_recompute(
         )
 
 
+@student_router.get("/skills/{skill_id}/check-item")
+def student_get_skill_check_item(
+    skill_id: uuid.UUID,
+    request: Request,
+    principal: AuthenticatedPrincipal = Depends(require_required_consents),
+    settings: Settings = Depends(get_app_settings),
+) -> dict[str, object]:
+    engine = get_runtime_engine(settings.database_url)
+    with engine.begin() as conn:
+        try:
+            return get_skill_check_item(
+                conn,
+                settings=settings,
+                tenant_id=principal.tenant_id,
+                student_id=principal.user_id,
+                skill_id=skill_id,
+            )
+        except LearningCheckCooldownError as exc:
+            raise _err(
+                status.HTTP_409_CONFLICT,
+                exc.code,
+                str(exc),
+                request,
+                extra={
+                    "next_allowed_at": exc.next_eligible_at.isoformat(),
+                    "next_allowed_date": exc.next_eligible_at.date().isoformat(),
+                    "retry_after_seconds": exc.retry_after_seconds,
+                    "attempts_used": exc.attempts_used,
+                    "max_attempts": exc.max_attempts,
+                },
+            ) from exc
+        except ContentUnavailableError as exc:
+            raise _err(status.HTTP_503_SERVICE_UNAVAILABLE, exc.code, str(exc), request) from exc
+
+
 @student_router.post("/skills/{skill_id}/complete-learning")
 def student_complete_learning(
     skill_id: uuid.UUID,
@@ -278,12 +333,27 @@ def student_complete_learning(
         try:
             return complete_learning_check(
                 conn,
+                settings=settings,
                 tenant_id=principal.tenant_id,
                 student_id=principal.user_id,
                 skill_id=skill_id,
-                question_id=payload.question_id,
+                check_item_id=payload.check_item_id,
                 selected_option_key=payload.selected_option_key,
             )
+        except LearningCheckCooldownError as exc:
+            raise _err(
+                status.HTTP_409_CONFLICT,
+                exc.code,
+                str(exc),
+                request,
+                extra={
+                    "next_allowed_at": exc.next_eligible_at.isoformat(),
+                    "next_allowed_date": exc.next_eligible_at.date().isoformat(),
+                    "retry_after_seconds": exc.retry_after_seconds,
+                    "attempts_used": exc.attempts_used,
+                    "max_attempts": exc.max_attempts,
+                },
+            ) from exc
         except ValueError as exc:
             raise _err(status.HTTP_400_BAD_REQUEST, "INVALID_LEARNING_CHECK", str(exc), request) from exc
 

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 from sqlalchemy import (
@@ -267,6 +267,10 @@ class Skill(Base):
     estimated_mins: Mapped[int] = mapped_column(Integer, nullable=False, server_default="20")
     status: Mapped[str] = mapped_column(String(24), nullable=False, server_default="DRAFT")
     author_note: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    content_sha256: Mapped[str] = mapped_column(String(64), nullable=False, server_default="")
+    approved_by: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    approved_at: Mapped[date | None] = mapped_column(Date, nullable=True)
+    approved_content_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
@@ -304,6 +308,10 @@ class Question(Base):
     sql_verification_json: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     status: Mapped[str] = mapped_column(String(24), nullable=False, server_default="DRAFT")
     source_author_note: Mapped[str] = mapped_column(Text, nullable=False)
+    content_sha256: Mapped[str] = mapped_column(String(64), nullable=False, server_default="")
+    approved_by: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    approved_at: Mapped[date | None] = mapped_column(Date, nullable=True)
+    approved_content_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
@@ -340,6 +348,10 @@ class CuratedResource(Base):
     difficulty: Mapped[int] = mapped_column(SmallInteger, nullable=False)
     metadata_note: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
     status: Mapped[str] = mapped_column(String(24), nullable=False, server_default="DRAFT")
+    content_sha256: Mapped[str] = mapped_column(String(64), nullable=False, server_default="")
+    approved_by: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    approved_at: Mapped[date | None] = mapped_column(Date, nullable=True)
+    approved_content_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
@@ -515,6 +527,7 @@ class StudentSkillEvidence(Base):
         UUID(as_uuid=True), ForeignKey("skills.id", ondelete="RESTRICT"), nullable=False
     )
     stage: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    stage2_method: Mapped[str | None] = mapped_column(String(32), nullable=True)
     confidence: Mapped[float | None] = mapped_column(Numeric(4, 3), nullable=True)
     diagnostic_signal: Mapped[str | None] = mapped_column(String(32), nullable=True)
     diagnostic_score_pct: Mapped[float | None] = mapped_column(Numeric(5, 2), nullable=True)
@@ -544,11 +557,81 @@ class EvidenceRecord(Base):
         UUID(as_uuid=True), ForeignKey("skills.id", ondelete="RESTRICT"), nullable=False
     )
     stage: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    stage2_method: Mapped[str | None] = mapped_column(String(32), nullable=True)
     diagnostic_signal: Mapped[str | None] = mapped_column(String(32), nullable=True)
     source_type: Mapped[str] = mapped_column(String(48), nullable=False)
     source_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     verifier_type: Mapped[str] = mapped_column(String(32), nullable=False)
     captured_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class SkillCheckItem(Base):
+    """Separate Stage 2 comprehension check bank per skill (never shared with diagnostic questions)."""
+
+    __tablename__ = "skill_check_items"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    skill_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("skills.id", ondelete="CASCADE"), nullable=False
+    )
+    slug: Mapped[str] = mapped_column(String(100), unique=True, nullable=False)
+    prompt: Mapped[str] = mapped_column(Text, nullable=False)
+    options_json: Mapped[list[dict[str, str]]] = mapped_column(JSONB, nullable=False)
+    correct_option_key: Mapped[str] = mapped_column(String(16), nullable=False)
+    difficulty: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    explanation: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(String(24), nullable=False, server_default="DRAFT")
+    source_author_note: Mapped[str] = mapped_column(Text, nullable=False)
+    content_sha256: Mapped[str] = mapped_column(String(64), nullable=False, server_default="")
+    approved_by: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    approved_at: Mapped[date | None] = mapped_column(Date, nullable=True)
+    approved_content_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class ContentApprovalEvent(Base):
+    """Migrator-only catalog approval and auto-revert event log."""
+
+    __tablename__ = "content_approval_events"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    item_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    item_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    item_slug: Mapped[str] = mapped_column(String(100), nullable=False)
+    action: Mapped[str] = mapped_column(String(32), nullable=False)
+    reviewer_name: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    reviewed_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    content_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class SkillCheckAttempt(Base):
+    """Append-only tenant-scoped Stage 2 comprehension check attempts for limits and retry cooldowns."""
+
+    __tablename__ = "skill_check_attempts"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False
+    )
+    student_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    skill_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("skills.id", ondelete="RESTRICT"), nullable=False
+    )
+    check_item_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("skill_check_items.id", ondelete="RESTRICT"), nullable=False
+    )
+    selected_option_key: Mapped[str] = mapped_column(String(16), nullable=False)
+    passed: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    attempted_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
 
