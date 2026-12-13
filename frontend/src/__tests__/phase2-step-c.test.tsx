@@ -50,6 +50,8 @@ function makeRoadmapPayload() {
           attempts_used: 0,
           max_attempts: 3,
           attempts_remaining: 3,
+          items_passed_in_round: 0,
+          items_required: 2,
           in_cooldown: false,
           next_allowed_at: null,
           retry_after_seconds: 0,
@@ -94,6 +96,8 @@ function makeRoadmapPayload() {
           attempts_used: 0,
           max_attempts: 3,
           attempts_remaining: 3,
+          items_passed_in_round: 0,
+          items_required: 2,
           in_cooldown: false,
           next_allowed_at: null,
           retry_after_seconds: 0,
@@ -126,6 +130,8 @@ function makeRoadmapPayload() {
           attempts_used: 0,
           max_attempts: 3,
           attempts_remaining: 3,
+          items_passed_in_round: 0,
+          items_required: 2,
           in_cooldown: false,
           next_allowed_at: null,
           retry_after_seconds: 0,
@@ -145,7 +151,7 @@ function makeRoadmapPayload() {
         stage_code: "learning_completed",
         stage_label: "learning_completed",
         stage2_method: "check_passed",
-        confidence: 0.5,
+        confidence: 0.35,
         diagnostic_estimate: null,
         pillar_provisional: null,
         prerequisite_slugs: [],
@@ -158,6 +164,8 @@ function makeRoadmapPayload() {
           attempts_used: 0,
           max_attempts: 3,
           attempts_remaining: 3,
+          items_passed_in_round: 2,
+          items_required: 2,
           in_cooldown: false,
           next_allowed_at: null,
           retry_after_seconds: 0,
@@ -190,6 +198,8 @@ function makeRoadmapPayload() {
           attempts_used: 0,
           max_attempts: 3,
           attempts_remaining: 3,
+          items_passed_in_round: 0,
+          items_required: 2,
           in_cooldown: false,
           next_allowed_at: null,
           retry_after_seconds: 0,
@@ -201,7 +211,7 @@ function makeRoadmapPayload() {
   };
 }
 
-describe("Phase 2 Step C: Roadmap, Evidence Legend & Stage 2 Skill Check Flow", () => {
+describe("Phase 2 Step C: Roadmap, Evidence Legend & Stage 2 Short-Check (2-of-2) Flow", () => {
   beforeEach(() => {
     clearMemoryToken();
     pushMock.mockReset();
@@ -231,7 +241,7 @@ describe("Phase 2 Step C: Roadmap, Evidence Legend & Stage 2 Skill Check Flow", 
     await waitFor(() => expect(replaceMock).toHaveBeenCalledWith("/student/consent"));
   });
 
-  it("renders plain-language evidence legend with stages 3-4 labeled later phase, groups pillars with 'next up' first and collapsible full lists, external links, and zero readiness %", async () => {
+  it("labels Stage 2 as 'passed a short check' (never verified), preserves later-phase labels on stages 3-4, groups pillars cleanly, and opens resources in new tabs", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn().mockImplementation(async (url: RequestInfo | URL) => {
@@ -249,47 +259,42 @@ describe("Phase 2 Step C: Roadmap, Evidence Legend & Stage 2 Skill Check Flow", 
 
     render(wrapWithAuth(<StudentRoadmapPage />));
 
-    // Plain-language DRAFT banner & zero SIMULATED / readiness %
     expect(await screen.findByTestId("draft-content-banner")).toHaveTextContent(
       /This content is still being reviewed\. Do not rely on it yet\./i,
     );
     expect(screen.queryByText(/SIMULATED/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/readiness score|overall readiness/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Stage 2 verified/i)).not.toBeInTheDocument();
 
-    // Explicit Evidence Stages Legend + marking plan done clarification
     const legend = screen.getByRole("region", { name: /Evidence stages legend/i });
     expect(within(legend).getByText(/Not tested/i)).toBeInTheDocument();
     expect(within(legend).getByText(/Diagnostic estimate/i)).toBeInTheDocument();
-    expect(within(legend).getByText(/Learning completed/i)).toBeInTheDocument();
+    expect(within(legend).getByText(/Learning completed \(passed a short check\)/i)).toBeInTheDocument();
     expect(within(legend).getByText(/Assessment verified/i)).toBeInTheDocument();
     expect(within(legend).getByText(/Practically demonstrated/i)).toBeInTheDocument();
     expect(within(legend).getAllByText(/available in a later phase/i).length).toBeGreaterThanOrEqual(2);
     expect(screen.getAllByText(/marking a plan item done does not change a skill's stage/i).length).toBeGreaterThanOrEqual(1);
 
-    // Grouped pillars rendered; PivotTables & Slicers (unmet prereq) is collapsed inside Spreadsheets full list initially!
-    expect(screen.getByRole("heading", { name: /^Spreadsheets$/i })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: /^SQL$/i })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: /^Python basics$/i })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: /^BI & Storytelling$/i })).toBeInTheDocument();
+    // Python Stage 2 skill explicitly labelled passed a short check (not verified)
+    const pySection = screen.getByRole("heading", { name: /^Python basics$/i }).closest("section") as HTMLElement;
+    expect(within(pySection).getAllByText(/passed a short check/i).length).toBeGreaterThanOrEqual(1);
+    expect(within(pySection).queryByText(/verified/i)).not.toBeInTheDocument();
 
+    // Spreadsheets full list starts collapsed
     expect(screen.queryByText(/PivotTables & Slicers/i)).not.toBeInTheDocument();
-
-    // Expand full list inside Spreadsheets -> reveals PivotTables & Slicers AND diagnostic estimate badge
     const expandBtn = screen.getByRole("button", { name: /Show full list \(2 skills\).*Spreadsheets/i });
     expect(expandBtn).toHaveAttribute("aria-expanded", "false");
     expandBtn.focus();
     expect(expandBtn).toHaveFocus();
     fireEvent.click(expandBtn);
-    expect(expandBtn).toHaveAttribute("aria-expanded", "true");
     expect(await screen.findByText(/PivotTables & Slicers/i)).toBeInTheDocument();
 
-    // Resource links open in a new tab with rel="noopener noreferrer"
     const resLink = screen.getAllByRole("link", { name: /Microsoft Support: Format Numbers in Excel/i })[0];
     expect(resLink).toHaveAttribute("target", "_blank");
     expect(resLink).toHaveAttribute("rel", "noopener noreferrer");
   });
 
-  it("rotates check items across attempts, hides answer key and explanation on early failure, allows check-item problem reporting without HTML injection, and shows 15m cooldown + explanation when attempts exhausted", async () => {
+  it("enforces 24h cooldown + review-resources-first cue on 3rd fail, hides early explanations, allows check-item problem report, and keeps attempts unchanged on refresh", async () => {
     Object.defineProperty(window, "innerWidth", { writable: true, configurable: true, value: 375 });
     const lsSpy = vi.spyOn(Storage.prototype, "setItem");
     let getCount = 0;
@@ -313,24 +318,33 @@ describe("Phase 2 Step C: Roadmap, Evidence Legend & Stage 2 Skill Check Flow", 
 
         if (t.endsWith("/api/v1/student/skills/sk-xl-1/check-item")) {
           getCount += 1;
-          const idx = getCount;
+          const idx = Math.min(completeCount + 1, 3);
           return new Response(
             JSON.stringify({
               skill_id: "sk-xl-1",
               draft_content_banner: true,
-              attempts_used: idx - 1,
+              attempts_used: completeCount,
               max_attempts: 3,
-              attempts_remaining: 4 - idx,
+              attempts_remaining: 3 - completeCount,
+              items_passed_in_round: 0,
+              items_required: 2,
+              resources: [
+                {
+                  resource_id: "res-xl-1",
+                  slug: "res_excel_types",
+                  title: "Microsoft Support: Format Numbers in Excel",
+                  url: "https://support.microsoft.com/en-us/office/number-format-guidelines",
+                  duration_mins: 15,
+                  difficulty: 1,
+                  status: "DRAFT",
+                },
+              ],
               check_item: {
-                check_item_id: `chk-${idx}`,
+                check_item_id: `chk-${getCount}`,
                 slug: `chk_xl_${idx}`,
                 difficulty: 1,
                 status: "DRAFT",
-                prompt: idx === 1
-                  ? "Check Q1: Why does SUM() return 0 on numeric strings?"
-                  : idx === 2
-                    ? "Check Q2: Why store postal codes as text?"
-                    : "Check Q3: Which format preserves leading zeros?",
+                prompt: `Check Q${idx}: Why preserve numeric types?`,
                 options: [
                   { key: "b", text: `Wrong choice ${idx}` },
                   { key: "a", text: `Correct choice ${idx}` },
@@ -346,6 +360,9 @@ describe("Phase 2 Step C: Roadmap, Evidence Legend & Stage 2 Skill Check Flow", 
             return new Response(
               JSON.stringify({
                 passed: false,
+                skill_promoted: false,
+                items_passed_in_round: 0,
+                items_required: 2,
                 stage: null,
                 stage2_method: null,
                 attempts_remaining: 3 - completeCount,
@@ -358,18 +375,22 @@ describe("Phase 2 Step C: Roadmap, Evidence Legend & Stage 2 Skill Check Flow", 
           return new Response(
             JSON.stringify({
               passed: false,
+              skill_promoted: false,
+              items_passed_in_round: 0,
+              items_required: 2,
               stage: null,
               stage2_method: null,
               explanation: "Text formatting preserves leading zeros so Excel never strips them.",
               attempts_remaining: 0,
-              retry_cooldown_seconds: 900,
-              next_allowed_at: "2026-12-13T12:15:00Z",
+              retry_cooldown_seconds: 86400,
+              next_allowed_at: "2026-12-14T12:15:00Z",
               attempts_exhausted: true,
+              review_resources_first: true,
             }),
             { status: 200 },
           );
         }
-        if (t.endsWith("/api/v1/student/check-items/chk-1/report-problem") && init?.method === "POST") {
+        if (t.includes("/report-problem") && init?.method === "POST") {
           reportCount += 1;
           return new Response(
             JSON.stringify({
@@ -388,54 +409,59 @@ describe("Phase 2 Step C: Roadmap, Evidence Legend & Stage 2 Skill Check Flow", 
       }),
     );
 
-    const { container } = render(wrapWithAuth(<StudentRoadmapPage />));
+    const { container, unmount } = render(wrapWithAuth(<StudentRoadmapPage />));
 
-    // Open Stage 2 check on sk-xl-1
-    const verifyBtns = await screen.findAllByRole("button", { name: /Verify learning \(Stage 2 check\)/i });
-    fireEvent.click(verifyBtns[0]);
-
-    // Q1 rendered without key or explanation
-    const checkDialog = await screen.findByRole("region", { name: /Stage 2 Comprehension Check/i });
-    expect(within(checkDialog).getByText(/Check Q1: Why does SUM\(\) return 0/i)).toBeInTheDocument();
+    fireEvent.click((await screen.findAllByRole("button", { name: /Start short check/i }))[0]);
+    const checkDialog = await screen.findByRole("region", { name: /Stage 2 Short Check/i });
+    expect(within(checkDialog).getByText(/0 of 2 items passed/i)).toBeInTheDocument();
     expect(within(checkDialog).getByText(/3 of 3 attempts remaining/i)).toBeInTheDocument();
-    expect(screen.queryByText(/Text formatting preserves leading zeros/i)).not.toBeInTheDocument();
 
-    // Report a problem on check item chk-1 with XSS string -> strictly plain text, no <script> tag
+    // Report check item with XSS text
     fireEvent.click(within(checkDialog).getByRole("button", { name: /Report a problem with this question/i }));
-    const noteInput = within(checkDialog).getByLabelText(/Short note \(optional, max 280 chars\)/i);
-    fireEvent.change(noteInput, { target: { value: "<script>alert(1)</script> typo" } });
+    fireEvent.change(within(checkDialog).getByLabelText(/Short note \(optional, max 280 chars\)/i), {
+      target: { value: "<script>alert(1)</script> typo" },
+    });
     fireEvent.click(within(checkDialog).getByRole("button", { name: /Submit problem report/i }));
     await waitFor(() => expect(reportCount).toBe(1));
     expect(container.querySelector("script")).toBeNull();
 
-    // Wrong attempt #1 -> NO explanation revealed yet! Attempts remaining = 2
+    // Fail #1 -> NO explanation revealed; attempts remaining becomes 2
     fireEvent.click(within(checkDialog).getByRole("radio", { name: /Wrong choice 1/i }));
     fireEvent.click(within(checkDialog).getByRole("button", { name: /Submit check answer/i }));
     await waitFor(() => expect(within(checkDialog).getAllByText(/2 of 3 attempts remaining/i).length).toBeGreaterThanOrEqual(1));
     expect(within(checkDialog).queryByText(/Explanation:/i)).not.toBeInTheDocument();
 
-    // Load rotated Q2 -> fails -> still NO explanation; remaining = 1
-    fireEvent.click(within(checkDialog).getByRole("button", { name: /Try next check question/i }));
-    expect(await within(checkDialog).findByText(/Check Q2: Why store postal codes/i)).toBeInTheDocument();
-    fireEvent.click(within(checkDialog).getByRole("radio", { name: /Wrong choice 2/i }));
-    fireEvent.click(within(checkDialog).getByRole("button", { name: /Submit check answer/i }));
-    await waitFor(() => expect(within(checkDialog).getAllByText(/1 of 3 attempts remaining/i).length).toBeGreaterThanOrEqual(1));
-    expect(within(checkDialog).queryByText(/Explanation:/i)).not.toBeInTheDocument();
+    // Simulate reload/refresh before attempt 2 -> backend returns still 2 of 3 remaining (never resets or consumes!)
+    unmount();
+    render(wrapWithAuth(<StudentRoadmapPage />));
+    fireEvent.click((await screen.findAllByRole("button", { name: /Start short check/i }))[0]);
+    const refreshedDialog = await screen.findByRole("region", { name: /Stage 2 Short Check/i });
+    expect(await within(refreshedDialog).findByText(/2 of 3 attempts remaining/i)).toBeInTheDocument();
 
-    // Load rotated Q3 -> fail 3rd time -> exhausted! Shows 15-minute cooldown countdown/next-allowed time AND NOW shows explanation!
-    fireEvent.click(within(checkDialog).getByRole("button", { name: /Try next check question/i }));
-    expect(await within(checkDialog).findByText(/Check Q3: Which format preserves leading zeros/i)).toBeInTheDocument();
-    fireEvent.click(within(checkDialog).getByRole("radio", { name: /Wrong choice 3/i }));
-    fireEvent.click(within(checkDialog).getByRole("button", { name: /Submit check answer/i }));
+    // Fail #2 -> NO explanation revealed; remaining = 1
+    fireEvent.click(within(refreshedDialog).getByRole("radio", { name: /Wrong choice 2/i }));
+    fireEvent.click(within(refreshedDialog).getByRole("button", { name: /Submit check answer/i }));
+    await waitFor(() => expect(within(refreshedDialog).getAllByText(/1 of 3 attempts remaining/i).length).toBeGreaterThanOrEqual(1));
+    expect(within(refreshedDialog).queryByText(/Explanation:/i)).not.toBeInTheDocument();
 
-    expect(await within(checkDialog).findByText(/15-minute cooldown active/i)).toBeInTheDocument();
-    expect(within(checkDialog).getByText(/^15:00$/)).toBeInTheDocument();
-    expect(within(checkDialog).getByText(/Text formatting preserves leading zeros/i)).toBeInTheDocument();
+    // Fail #3 -> 24-hour cooldown active, directs student to skill resources first, AND reveals explanation!
+    fireEvent.click(within(refreshedDialog).getByRole("button", { name: /Try next check question/i }));
+    fireEvent.click(await within(refreshedDialog).findByRole("radio", { name: /Wrong choice 3/i }));
+    fireEvent.click(within(refreshedDialog).getByRole("button", { name: /Submit check answer/i }));
+
+    expect(await within(refreshedDialog).findByText(/24-hour cooldown active/i)).toBeInTheDocument();
+    expect(within(refreshedDialog).getByText(/Review this skill's curated resources first/i)).toBeInTheDocument();
+    expect(within(refreshedDialog).getByRole("link", { name: /Microsoft Support: Format Numbers in Excel/i })).toHaveAttribute(
+      "rel",
+      "noopener noreferrer",
+    );
+    expect(within(refreshedDialog).getByText(/Text formatting preserves leading zeros/i)).toBeInTheDocument();
     expect(lsSpy).not.toHaveBeenCalled();
   });
 
-  it("promotes skill to Learning completed on pass and renders 409 cooldown error cleanly with role=alert", async () => {
-    let passed = false;
+  it("requires 2 of 2 distinct check items to pass before reaching 'passed a short check' and handles 409 cooldown cleanly", async () => {
+    let itemsPassed = 0;
+    let promoted = false;
 
     vi.stubGlobal(
       "fetch",
@@ -449,16 +475,18 @@ describe("Phase 2 Step C: Roadmap, Evidence Legend & Stage 2 Skill Check Flow", 
         if (t.endsWith("/api/v1/student/dashboard")) return new Response(JSON.stringify({ simulated: false }), { status: 200 });
         if (t.endsWith("/api/v1/student/roadmap")) {
           const payload = makeRoadmapPayload();
-          if (passed) {
+          if (promoted) {
             payload.skills[0].stage = 2;
             payload.skills[0].stage_code = "learning_completed";
-            payload.skills[0].stage_label = "Learning completed";
+            payload.skills[0].stage_label = "learning_completed";
             payload.skills[0].stage2_method = "check_passed";
+            payload.skills[0].confidence = 0.35;
             payload.skills[0].is_next_up = false;
           }
           return new Response(JSON.stringify(payload), { status: 200 });
         }
         if (t.endsWith("/api/v1/student/skills/sk-xl-1/check-item")) {
+          const itemNum = itemsPassed + 1;
           return new Response(
             JSON.stringify({
               skill_id: "sk-xl-1",
@@ -466,26 +494,49 @@ describe("Phase 2 Step C: Roadmap, Evidence Legend & Stage 2 Skill Check Flow", 
               attempts_used: 0,
               max_attempts: 3,
               attempts_remaining: 3,
+              items_passed_in_round: itemsPassed,
+              items_required: 2,
+              resources: [],
               check_item: {
-                check_item_id: "chk-ok",
-                slug: "chk_ok",
+                check_item_id: `chk-${itemNum}`,
+                slug: `chk_xl_${itemNum}`,
                 difficulty: 1,
                 status: "DRAFT",
-                prompt: "What does SUM() do to text strings?",
-                options: [{ key: "a", text: "SUM skips text strings" }],
+                prompt: `Item ${itemNum} of 2 prompt`,
+                options: [{ key: "a", text: `Correct option ${itemNum}` }],
               },
             }),
             { status: 200 },
           );
         }
         if (t.endsWith("/api/v1/student/skills/sk-xl-1/complete-learning") && init?.method === "POST") {
-          passed = true;
+          itemsPassed += 1;
+          if (itemsPassed < 2) {
+            return new Response(
+              JSON.stringify({
+                passed: true,
+                skill_promoted: false,
+                items_passed_in_round: 1,
+                items_required: 2,
+                stage: null,
+                stage2_method: null,
+                attempts_remaining: 3,
+                explanation: "First check item explanation.",
+              }),
+              { status: 200 },
+            );
+          }
+          promoted = true;
           return new Response(
             JSON.stringify({
               passed: true,
+              skill_promoted: true,
+              items_passed_in_round: 2,
+              items_required: 2,
               stage: "learning_completed",
               stage2_method: "check_passed",
-              explanation: "SUM() ignores text values inside cell ranges.",
+              confidence: 0.35,
+              explanation: "Second check item explanation.",
             }),
             { status: 200 },
           );
@@ -495,9 +546,9 @@ describe("Phase 2 Step C: Roadmap, Evidence Legend & Stage 2 Skill Check Flow", 
             JSON.stringify({
               error: {
                 code: "LEARNING_CHECK_COOLDOWN_ACTIVE",
-                message: "Retry cooldown active after 3 failed check attempts.",
-                next_allowed_at: "2026-12-13T12:20:00Z",
-                retry_after_seconds: 612,
+                message: "Review this skill's resources before retrying after 24 hours.",
+                next_allowed_at: "2026-12-14T12:20:00Z",
+                retry_after_seconds: 86400,
                 attempts_used: 3,
                 max_attempts: 3,
               },
@@ -510,24 +561,32 @@ describe("Phase 2 Step C: Roadmap, Evidence Legend & Stage 2 Skill Check Flow", 
     );
 
     render(wrapWithAuth(<StudentRoadmapPage />));
-    const verifyBtns = await screen.findAllByRole("button", { name: /Verify learning \(Stage 2 check\)/i });
+    fireEvent.click((await screen.findAllByRole("button", { name: /Start short check/i }))[0]);
+    const dialog = await screen.findByRole("region", { name: /Stage 2 Short Check/i });
 
-    // Pass check on sk-xl-1 -> shows pass confirmation, explanation, and refreshes skill badge!
-    fireEvent.click(verifyBtns[0]);
-    const dialog = await screen.findByRole("region", { name: /Stage 2 Comprehension Check/i });
-    const radioOpt = await within(dialog).findByRole("radio", { name: /SUM skips text strings/i });
-    fireEvent.click(radioOpt);
+    // Item 1 of 2 passes -> does NOT mark skill complete yet! Prompts for item 2 of 2!
+    fireEvent.click(await within(dialog).findByRole("radio", { name: /Correct option 1/i }));
     fireEvent.click(within(dialog).getByRole("button", { name: /Submit check answer/i }));
-    expect(await within(dialog).findByText(/Stage 2 verified — Learning completed/i)).toBeInTheDocument();
-    expect(within(dialog).getByText(/SUM\(\) ignores text values inside cell ranges\./i)).toBeInTheDocument();
-    const spreadsheetsSection = screen.getByRole("heading", { name: /^Spreadsheets$/i }).closest("section") as HTMLElement;
-    expect(await within(spreadsheetsSection).findByText(/^Stage 2 verified$/i)).toBeInTheDocument();
+    await waitFor(() =>
+      expect(within(dialog).getAllByText(/1 of 2 items passed/i).length).toBeGreaterThanOrEqual(1),
+    );
+    expect(screen.queryByText(/Stage 2 verified/i)).not.toBeInTheDocument();
 
-    // Open check on sk-sql-1 under 409 cooldown -> renders countdown & role=alert message cleanly
+    // Continue to Item 2 of 2 -> passes -> shows 'passed a short check' (never 'verified')!
+    fireEvent.click(within(dialog).getByRole("button", { name: /Continue to check item 2 of 2/i }));
+    fireEvent.click(await within(dialog).findByRole("radio", { name: /Correct option 2/i }));
+    fireEvent.click(within(dialog).getByRole("button", { name: /Submit check answer/i }));
+    expect(await within(dialog).findByText(/Learning completed — passed a short check/i)).toBeInTheDocument();
+    expect(within(dialog).queryByText(/verified/i)).not.toBeInTheDocument();
+
+    const spreadsheetsSection = screen.getByRole("heading", { name: /^Spreadsheets$/i }).closest("section") as HTMLElement;
+    expect(await within(spreadsheetsSection).findByText(/^Passed a short check$/i)).toBeInTheDocument();
+
+    // Open check on sk-sql-1 under 409 cooldown -> renders 24h cooldown alert + resources notice cleanly
     const sqlSection = screen.getByRole("heading", { name: /^SQL$/i }).closest("section") as HTMLElement;
-    fireEvent.click(within(sqlSection).getByRole("button", { name: /Verify learning \(Stage 2 check\)/i }));
+    fireEvent.click(within(sqlSection).getByRole("button", { name: /Start short check/i }));
     const alertBox = await screen.findByRole("alert");
-    expect(alertBox).toHaveTextContent(/Retry cooldown active/i);
-    expect(screen.getByText(/10:12/)).toBeInTheDocument();
+    expect(alertBox).toHaveTextContent(/24-hour cooldown active/i);
+    expect(alertBox).toHaveTextContent(/Review this skill's resources/i);
   });
 });

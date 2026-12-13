@@ -13,7 +13,7 @@ from app.core.config import Settings
 from app.db.session import set_tenant_context
 from app.domains.auth.service import _insert_audit_log
 from app.domains.learning.content_policy import resolve_content_policy
-from app.domains.learning.diagnostic import STAGE_RANK
+from app.domains.learning.diagnostic import STAGE_RANK, evaluate_check_round_state
 
 
 MAX_DAILY_PLAN_ITEMS = 4
@@ -252,10 +252,10 @@ def compute_student_roadmap_and_gaps(
     chk_rows = conn.execute(
         text(
             """
-            SELECT skill_id, passed, attempted_at
+            SELECT skill_id, check_item_id, passed, attempted_at
             FROM skill_check_attempts
             WHERE student_id = :uid
-            ORDER BY attempted_at DESC
+            ORDER BY attempted_at ASC
             """
         ),
         {"uid": str(student_id)},
@@ -265,6 +265,7 @@ def compute_student_roadmap_and_gaps(
         chk_by_skill[cr["skill_id"]].append(cr)
 
     max_attempts = int(settings.learning_check_max_attempts)
+    required_items = int(settings.learning_check_required_items)
     cooldown_delta = timedelta(minutes=int(settings.learning_check_retry_cooldown_minutes))
     now_utc = datetime.now(timezone.utc)
 
@@ -302,30 +303,24 @@ def compute_student_roadmap_and_gaps(
             if strength == "must_have" and stage_num_by_id.get(pid, 0) < 2
         )
 
-        # Compute per-skill Stage 2 check attempt & cooldown status
-        s_chks = chk_by_skill.get(sid, [])
-        consec_fails = 0
-        for row in s_chks:
-            if row["passed"]:
-                break
-            consec_fails += 1
-        in_cooldown = False
-        cooldown_next_iso: str | None = None
-        cooldown_retry_secs = 0
-        if consec_fails > 0 and consec_fails % max_attempts == 0:
-            next_at = s_chks[0]["attempted_at"] + cooldown_delta
-            if next_at > now_utc:
-                in_cooldown = True
-                cooldown_next_iso = next_at.isoformat()
-                cooldown_retry_secs = max(1, int((next_at - now_utc).total_seconds()))
-        used_in_batch = max_attempts if in_cooldown else (consec_fails % max_attempts)
+        # Compute per-skill Stage 2 check attempt & cooldown status via single shared evaluator
+        round_state = evaluate_check_round_state(
+            chk_by_skill.get(sid, []),
+            max_attempts=max_attempts,
+            required_items=required_items,
+            cooldown_delta=cooldown_delta,
+            now=now_utc,
+        )
+        nxt_at = round_state["next_allowed_at"]
         check_status = {
-            "attempts_used": used_in_batch,
+            "attempts_used": round_state["attempts_used"],
             "max_attempts": max_attempts,
-            "attempts_remaining": max(0, max_attempts - used_in_batch),
-            "in_cooldown": in_cooldown,
-            "next_allowed_at": cooldown_next_iso,
-            "retry_after_seconds": cooldown_retry_secs,
+            "attempts_remaining": round_state["attempts_remaining"],
+            "items_passed_in_round": round_state["items_passed_in_round"],
+            "items_required": required_items,
+            "in_cooldown": round_state["in_cooldown"],
+            "next_allowed_at": nxt_at.isoformat() if nxt_at else None,
+            "retry_after_seconds": round_state["retry_after_seconds"],
         }
 
         skill_payload = {

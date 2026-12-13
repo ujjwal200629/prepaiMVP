@@ -268,7 +268,7 @@ describe("Slice 1.4 Frontend Auth, Consent & SIMULATED Portal Shells", () => {
     expect(screen.getAllByText(/SIMULATED/i).length).toBeGreaterThan(0);
     adminView.unmount();
 
-    // University overview test with university_admin role
+    // University dashboard test with university_admin role (Phase 2 real aggregate analytics)
     vi.stubGlobal(
       "fetch",
       vi.fn().mockImplementation(async (url: RequestInfo | URL) => {
@@ -281,15 +281,29 @@ describe("Slice 1.4 Frontend Auth, Consent & SIMULATED Portal Shells", () => {
             { status: 200 },
           );
         }
-        if (t.endsWith("/api/v1/university/overview")) {
+        if (t.endsWith("/api/v1/university/analytics")) {
           return new Response(
-            JSON.stringify({ simulated: true, tenant_id: "t1", role: "university_admin", readiness_summary: "SIMULATED_SHELL" }),
+            JSON.stringify({
+              privacy_policy: { min_cohort_size: 5, complementary_suppression: true, per_student_views_enabled: false },
+              overall: {
+                key: "overall",
+                total_students: 0,
+                completed_students: 0,
+                completion_rate_pct: 0,
+                suppressed: false,
+                suppression_reason: null,
+                completion_suppressed: false,
+                completion_suppression_reason: null,
+              },
+              by_department: [],
+              by_batch: [],
+              pillar_distribution: [],
+            }),
             { status: 200 },
           );
         }
-        if (t.endsWith("/api/v1/ai/provider-status")) {
-          return new Response(JSON.stringify({ provider: "mock", simulated: true, ollama_enabled: false, hosted_enabled: false, task_types: ["explain"] }), { status: 200 });
-        }
+        if (t.endsWith("/api/v1/university/departments")) return new Response(JSON.stringify({ departments: [] }), { status: 200 });
+        if (t.endsWith("/api/v1/university/batches")) return new Response(JSON.stringify({ batches: [] }), { status: 200 });
         throw new Error(`Unexpected ${t}`);
       }),
     );
@@ -300,6 +314,7 @@ describe("Slice 1.4 Frontend Auth, Consent & SIMULATED Portal Shells", () => {
       </AuthProvider>,
     );
     expect(await screen.findByText(/University Portal/i)).toBeInTheDocument();
-    expect(screen.getAllByText(/SIMULATED/i).length).toBeGreaterThan(0);
+    expect(await screen.findByText(/Group summaries only/i)).toBeInTheDocument();
+    expect(screen.queryByText(/SIMULATED/i)).not.toBeInTheDocument();
   });
 });

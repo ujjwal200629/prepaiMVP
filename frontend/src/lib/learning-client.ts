@@ -281,6 +281,8 @@ export interface SkillCheckStatus {
   attempts_used: number;
   max_attempts: number;
   attempts_remaining: number;
+  items_passed_in_round?: number;
+  items_required?: number;
   in_cooldown: boolean;
   next_allowed_at: string | null;
   retry_after_seconds: number;
@@ -358,18 +360,34 @@ export interface FetchCheckItemResponse {
   attempts_used: number;
   max_attempts: number;
   attempts_remaining: number;
+  items_passed_in_round?: number;
+  items_required?: number;
+  resources?: Array<{
+    resource_id: string;
+    slug: string;
+    title: string;
+    url: string;
+    duration_mins: number;
+    difficulty: number;
+    status: string;
+  }>;
   check_item: CheckItemQuestion;
 }
 
 export interface CompleteCheckResponse {
   passed: boolean;
+  skill_promoted?: boolean;
+  items_passed_in_round?: number;
+  items_required?: number;
   stage: string | null;
   stage2_method: string | null;
+  confidence?: number;
   explanation?: string;
   attempts_remaining?: number;
   retry_cooldown_seconds?: number;
   next_allowed_at?: string | null;
   attempts_exhausted?: boolean;
+  review_resources_first?: boolean;
 }
 
 export interface CheckItemProblemReportResponse {
@@ -418,4 +436,90 @@ export async function reportCheckItemProblem(
   });
   if (!res.ok) throw await parseApiError(res);
   return (await res.json()) as CheckItemProblemReportResponse;
+}
+
+export interface UniversityDepartment {
+  id: string;
+  code: string;
+  name: string;
+  is_active: boolean;
+}
+
+export interface UniversityBatch {
+  id: string;
+  code: string;
+  label: string;
+  is_active: boolean;
+}
+
+export interface UniversityCohortBucket {
+  key: string;
+  department_id?: string | null;
+  batch_id?: string | null;
+  code?: string;
+  name?: string;
+  label?: string;
+  total_students: number | null;
+  completed_students: number | null;
+  completion_rate_pct: number | null;
+  suppressed: boolean;
+  suppression_reason: string | null;
+  completion_suppressed: boolean;
+  completion_suppression_reason: string | null;
+}
+
+export interface UniversityPillarDist {
+  pillar: string;
+  is_provisional: boolean;
+  band_counts: Record<string, number | null>;
+}
+
+export interface UniversityAnalyticsResponse {
+  privacy_policy: {
+    min_cohort_size: number;
+    complementary_suppression: boolean;
+    per_student_views_enabled: boolean;
+  };
+  overall: UniversityCohortBucket;
+  by_department: UniversityCohortBucket[];
+  by_batch: UniversityCohortBucket[];
+  pillar_distribution: UniversityPillarDist[];
+}
+
+export async function fetchUniversityAnalytics(): Promise<UniversityAnalyticsResponse> {
+  const res = await apiFetch("/api/v1/university/analytics", { method: "GET" });
+  if (!res.ok) throw await parseApiError(res);
+  return (await res.json()) as UniversityAnalyticsResponse;
+}
+
+export async function fetchUniversityDepartments(): Promise<UniversityDepartment[]> {
+  const res = await apiFetch("/api/v1/university/departments", { method: "GET" });
+  if (!res.ok) throw await parseApiError(res);
+  const body = (await res.json()) as { departments?: UniversityDepartment[] };
+  return body.departments ?? [];
+}
+
+export async function createUniversityDepartment(payload: { code: string; name: string }): Promise<UniversityDepartment> {
+  const res = await apiFetch("/api/v1/university/departments", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) throw await parseApiError(res);
+  return (await res.json()) as UniversityDepartment;
+}
+
+export async function fetchUniversityBatches(): Promise<UniversityBatch[]> {
+  const res = await apiFetch("/api/v1/university/batches", { method: "GET" });
+  if (!res.ok) throw await parseApiError(res);
+  const body = (await res.json()) as { batches?: UniversityBatch[] };
+  return body.batches ?? [];
+}
+
+export async function createUniversityBatch(payload: { code: string; label: string }): Promise<UniversityBatch> {
+  const res = await apiFetch("/api/v1/university/batches", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) throw await parseApiError(res);
+  return (await res.json()) as UniversityBatch;
 }

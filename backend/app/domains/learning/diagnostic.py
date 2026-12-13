@@ -75,7 +75,8 @@ class LearningCheckCooldownError(Exception):
         self.attempts_used = attempts_used
         self.max_attempts = max_attempts
         super().__init__(
-            f"Stage 2 check limit ({max_attempts} attempts) reached; retry allowed after {next_eligible_at.isoformat()}."
+            f"Stage 2 short check limit ({max_attempts} failed attempts) reached; "
+            f"review this skill's resources before retrying after {next_eligible_at.isoformat()}."
         )
 
 
@@ -800,55 +801,94 @@ def get_diagnostic_history(
     ]
 
 
+def evaluate_check_round_state(
+    rows_asc: list[Any],
+    *,
+    max_attempts: int,
+    required_items: int,
+    cooldown_delta: timedelta,
+    now: datetime,
+) -> dict[str, Any]:
+    """Chronologically compute active Stage 2 check round progress (2-of-2 items) and cooldown lock."""
+    failed_count = 0
+    passed_item_ids: set[uuid.UUID] = set()
+    cooldown_until: datetime | None = None
+
+    for row in rows_asc:
+        attempted_at = row["attempted_at"]
+        if cooldown_until is not None and attempted_at >= cooldown_until:
+            failed_count = 0
+            passed_item_ids = set()
+            cooldown_until = None
+
+        if row["passed"]:
+            passed_item_ids.add(row["check_item_id"])
+        else:
+            failed_count += 1
+            if failed_count >= max_attempts:
+                cooldown_until = attempted_at + cooldown_delta
+
+    in_cooldown = False
+    cooldown_next_at: datetime | None = None
+    retry_after_secs = 0
+    if cooldown_until is not None:
+        if now < cooldown_until:
+            in_cooldown = True
+            cooldown_next_at = cooldown_until
+            retry_after_secs = max(1, int((cooldown_until - now).total_seconds()))
+        else:
+            # Cooldown expired: cleanly reset round attempts and partial passes
+            failed_count = 0
+            passed_item_ids = set()
+
+    return {
+        "attempts_used": failed_count,
+        "max_attempts": max_attempts,
+        "attempts_remaining": max(0, max_attempts - failed_count),
+        "items_passed_in_round": len(passed_item_ids),
+        "items_required": required_items,
+        "passed_item_ids": passed_item_ids,
+        "in_cooldown": in_cooldown,
+        "next_allowed_at": cooldown_next_at,
+        "retry_after_seconds": retry_after_secs,
+    }
+
+
 def _get_check_attempt_state(
     conn: Connection,
     *,
     settings: Settings,
     student_id: uuid.UUID,
     skill_id: uuid.UUID,
-) -> dict[str, int]:
-    """Evaluate recent Stage 2 check attempt limits and short retry cooldown cleanly."""
+) -> dict[str, Any]:
+    """Evaluate active Stage 2 check round state and enforce cooldown if 3 fails reached."""
     rows = conn.execute(
         text(
             """
-            SELECT passed, attempted_at
+            SELECT check_item_id, passed, attempted_at
             FROM skill_check_attempts
             WHERE student_id = :uid AND skill_id = :sid
-            ORDER BY attempted_at DESC
-            LIMIT 25
+            ORDER BY attempted_at ASC
             """
         ),
         {"uid": str(student_id), "sid": str(skill_id)},
     ).mappings().all()
 
-    consecutive_fails = 0
-    for row in rows:
-        if row["passed"]:
-            break
-        consecutive_fails += 1
-
-    max_attempts = int(settings.learning_check_max_attempts)
-    cooldown_delta = timedelta(minutes=int(settings.learning_check_retry_cooldown_minutes))
-    now = datetime.now(timezone.utc)
-
-    if consecutive_fails > 0 and consecutive_fails % max_attempts == 0:
-        latest_fail_at = rows[0]["attempted_at"]
-        next_at = latest_fail_at + cooldown_delta
-        if next_at > now:
-            retry_secs = max(1, int((next_at - now).total_seconds()))
-            raise LearningCheckCooldownError(
-                next_eligible_at=next_at,
-                retry_after_seconds=retry_secs,
-                attempts_used=max_attempts,
-                max_attempts=max_attempts,
-            )
-
-    used_in_batch = consecutive_fails % max_attempts
-    return {
-        "attempts_used": used_in_batch,
-        "max_attempts": max_attempts,
-        "attempts_remaining": max_attempts - used_in_batch,
-    }
+    state = evaluate_check_round_state(
+        list(rows),
+        max_attempts=int(settings.learning_check_max_attempts),
+        required_items=int(settings.learning_check_required_items),
+        cooldown_delta=timedelta(minutes=int(settings.learning_check_retry_cooldown_minutes)),
+        now=datetime.now(timezone.utc),
+    )
+    if state["in_cooldown"]:
+        raise LearningCheckCooldownError(
+            next_eligible_at=state["next_allowed_at"],
+            retry_after_seconds=state["retry_after_seconds"],
+            attempts_used=state["max_attempts"],
+            max_attempts=state["max_attempts"],
+        )
+    return state
 
 
 def get_skill_check_item(
@@ -859,7 +899,7 @@ def get_skill_check_item(
     student_id: uuid.UUID,
     skill_id: uuid.UUID,
 ) -> dict[str, Any]:
-    """Serve one Stage 2 check item from the separate skill_check_items bank (hiding answer & explanation)."""
+    """Serve one Stage 2 check item (excluding already-passed items in round; never counts attempts on GET)."""
     set_tenant_context(conn, tenant_id)
     policy = resolve_content_policy(settings)
     attempt_state = _get_check_attempt_state(
@@ -897,6 +937,10 @@ def get_skill_check_item(
             {"uid": str(student_id), "sid": str(skill_id)},
         ).scalars().all()
     )
+
+    passed_in_round: set[uuid.UUID] = set(attempt_state["passed_item_ids"])
+    candidate_items = [it for it in items if it["id"] not in passed_in_round] or list(items)
+
     last_item_id = attempted_ids[0] if attempted_ids else None
     last_seen_rank: dict[Any, int] = {}
     for idx_rev, cid in enumerate(attempted_ids):
@@ -904,16 +948,43 @@ def get_skill_check_item(
             last_seen_rank[cid] = idx_rev
 
     attempted_set = set(attempted_ids)
-    unseen = [it for it in items if it["id"] not in attempted_set]
+    unseen = [it for it in candidate_items if it["id"] not in attempted_set]
     if unseen:
         chosen = unseen[0]
-    elif len(items) > 1:
+    elif len(candidate_items) > 1:
         chosen = max(
-            (it for it in items if it["id"] != last_item_id),
+            (it for it in candidate_items if it["id"] != last_item_id),
             key=lambda it: last_seen_rank.get(it["id"], 999),
         )
     else:
-        chosen = items[0]
+        chosen = candidate_items[0]
+
+    res_rows = conn.execute(
+        text(
+            """
+            SELECT id, slug, title, url, duration_mins, difficulty, status
+            FROM curated_resources
+            WHERE skill_id = :sid AND status = ANY(CAST(:statuses AS text[]))
+            ORDER BY difficulty ASC, duration_mins ASC, slug ASC
+            """
+        ),
+        {"sid": str(skill_id), "statuses": list(policy.allowed_statuses)},
+    ).mappings().all()
+    if not res_rows:
+        res_rows = conn.execute(
+            text(
+                """
+                SELECT cr.id, cr.slug, cr.title, cr.url, cr.duration_mins, cr.difficulty, cr.status
+                FROM curated_resources cr
+                JOIN skills sk ON sk.id = cr.skill_id
+                WHERE sk.pillar = (SELECT pillar FROM skills WHERE id = :sid)
+                  AND cr.status = ANY(CAST(:statuses AS text[]))
+                ORDER BY cr.difficulty ASC, cr.duration_mins ASC, cr.slug ASC
+                LIMIT 2
+                """
+            ),
+            {"sid": str(skill_id), "statuses": list(policy.allowed_statuses)},
+        ).mappings().all()
 
     opts = [{"key": o["key"], "text": o["text"]} for o in chosen["options_json"]]
     random.SystemRandom().shuffle(opts)
@@ -921,7 +992,23 @@ def get_skill_check_item(
     return {
         "skill_id": str(skill_id),
         "draft_content_banner": policy.draft_content_banner or chosen["status"] == "DRAFT",
-        **attempt_state,
+        "attempts_used": attempt_state["attempts_used"],
+        "max_attempts": attempt_state["max_attempts"],
+        "attempts_remaining": attempt_state["attempts_remaining"],
+        "items_passed_in_round": attempt_state["items_passed_in_round"],
+        "items_required": attempt_state["items_required"],
+        "resources": [
+            {
+                "resource_id": str(r["id"]),
+                "slug": r["slug"],
+                "title": r["title"],
+                "url": r["url"],
+                "duration_mins": int(r["duration_mins"]),
+                "difficulty": int(r["difficulty"]),
+                "status": r["status"],
+            }
+            for r in res_rows
+        ],
         "check_item": {
             "check_item_id": str(chosen["id"]),
             "slug": chosen["slug"],
@@ -943,10 +1030,10 @@ def complete_learning_check(
     check_item_id: uuid.UUID,
     selected_option_key: str,
 ) -> dict[str, Any]:
-    """Verify a separate Stage 2 check item before promoting a skill to learning_completed (never reuses diagnostic questions)."""
+    """Grade one Stage 2 check submission; requires 2-of-2 distinct items passed before setting learning_completed (confidence 0.35)."""
     set_tenant_context(conn, tenant_id)
     policy = resolve_content_policy(settings)
-    _get_check_attempt_state(
+    pre_state = _get_check_attempt_state(
         conn, settings=settings, student_id=student_id, skill_id=skill_id
     )
 
@@ -1003,6 +1090,7 @@ def complete_learning_check(
     ).mappings().first()
     cur_stage = existing["stage"] if existing else None
     cur_method = existing["stage2_method"] if existing else None
+    required_items = int(settings.learning_check_required_items)
 
     if not passed:
         _insert_audit_log(
@@ -1011,7 +1099,7 @@ def complete_learning_check(
             actor_id=student_id,
             actor_role="student",
             action="skill_learning_check_failed",
-            reason="stage_2_check_incorrect",
+            reason="stage_2_short_check_incorrect",
             target_type="skill",
             target_id=skill_id,
             metadata={"check_item_id": str(check_item_id)},
@@ -1021,34 +1109,71 @@ def complete_learning_check(
             post_state = _get_check_attempt_state(
                 conn, settings=settings, student_id=student_id, skill_id=skill_id
             )
-            remaining = post_state["attempts_remaining"]
+            remaining = int(post_state["attempts_remaining"])
+            passed_in_round = int(post_state["items_passed_in_round"])
             cooldown_secs = 0
         except LearningCheckCooldownError as exc:
             remaining = 0
+            passed_in_round = int(pre_state["items_passed_in_round"])
             cooldown_secs = exc.retry_after_seconds
             next_allowed_iso = exc.next_eligible_at.isoformat()
 
         fail_payload: dict[str, Any] = {
             "passed": False,
+            "skill_promoted": False,
+            "items_passed_in_round": passed_in_round,
+            "items_required": required_items,
             "stage": cur_stage,
             "stage2_method": cur_method,
             "attempts_remaining": remaining,
             "retry_cooldown_seconds": cooldown_secs,
             "attempts_exhausted": remaining == 0,
         }
-        # Only reveal the explanation once attempts in this batch are exhausted (never after early failures)
+        # Only reveal the explanation once attempts in this round are exhausted (never after early failures)
         if remaining == 0:
             fail_payload["explanation"] = chk["explanation"]
             fail_payload["next_allowed_at"] = next_allowed_iso
+            fail_payload["review_resources_first"] = True
         return fail_payload
+
+    post_pass_state = _get_check_attempt_state(
+        conn, settings=settings, student_id=student_id, skill_id=skill_id
+    )
+    items_passed_now = int(post_pass_state["items_passed_in_round"])
+    if items_passed_now < required_items:
+        _insert_audit_log(
+            conn,
+            tenant_id=tenant_id,
+            actor_id=student_id,
+            actor_role="student",
+            action="skill_learning_check_item_passed",
+            reason="stage_2_partial_check_item_passed",
+            target_type="skill",
+            target_id=skill_id,
+            metadata={"check_item_id": str(check_item_id), "items_passed_in_round": items_passed_now},
+        )
+        return {
+            "passed": True,
+            "skill_promoted": False,
+            "items_passed_in_round": items_passed_now,
+            "items_required": required_items,
+            "stage": cur_stage,
+            "stage2_method": cur_method,
+            "attempts_remaining": int(post_pass_state["attempts_remaining"]),
+            "explanation": chk["explanation"],
+        }
 
     cur_rank = STAGE_RANK.get(cur_stage, 0)
     if cur_rank >= STAGE_RANK["learning_completed"]:
         # Preserve higher existing stage (Stage 2, 3, or 4) without downgrade
         return {
             "passed": True,
+            "skill_promoted": True,
+            "items_passed_in_round": items_passed_now,
+            "items_required": required_items,
             "stage": cur_stage,
             "stage2_method": cur_method or "other",
+            "confidence": float(existing["confidence"]) if (existing and existing["confidence"] is not None) else 0.35,
             "explanation": chk["explanation"],
         }
 
@@ -1058,11 +1183,11 @@ def complete_learning_check(
             INSERT INTO student_skill_evidence (
                 id, tenant_id, student_id, skill_id, stage, stage2_method, confidence, source_type, source_id, recorded_at
             )
-            VALUES (:id, :tid, :uid, :sid, 'learning_completed', 'check_passed', 0.500, 'learning_check', :cid, :now)
+            VALUES (:id, :tid, :uid, :sid, 'learning_completed', 'check_passed', 0.350, 'learning_check', :cid, :now)
             ON CONFLICT (tenant_id, student_id, skill_id) DO UPDATE SET
                 stage = 'learning_completed',
                 stage2_method = 'check_passed',
-                confidence = GREATEST(COALESCE(student_skill_evidence.confidence, 0), 0.500),
+                confidence = GREATEST(COALESCE(student_skill_evidence.confidence, 0), 0.350),
                 source_type = 'learning_check',
                 source_id = EXCLUDED.source_id,
                 recorded_at = EXCLUDED.recorded_at
@@ -1083,7 +1208,7 @@ def complete_learning_check(
             INSERT INTO evidence_records (
                 id, tenant_id, student_id, skill_id, stage, stage2_method, source_type, source_id, verifier_type, captured_at
             )
-            VALUES (:id, :tid, :uid, :sid, 'learning_completed', 'check_passed', 'learning_check', :cid, 'system_rule', :now)
+            VALUES (:id, :tid, :uid, :sid, 'learning_completed', 'check_passed', 'learning_check', :cid, 'short_check_rule', :now)
             """
         ),
         {
@@ -1101,15 +1226,19 @@ def complete_learning_check(
         actor_id=student_id,
         actor_role="student",
         action="skill_learning_check_passed",
-        reason="stage_2_learning_completed",
+        reason="stage_2_short_check_2_of_2_passed",
         target_type="skill",
         target_id=skill_id,
-        metadata={"check_item_id": str(check_item_id), "stage2_method": "check_passed"},
+        metadata={"check_item_id": str(check_item_id), "stage2_method": "check_passed", "confidence": 0.35},
     )
     return {
         "passed": True,
+        "skill_promoted": True,
+        "items_passed_in_round": items_passed_now,
+        "items_required": required_items,
         "stage": "learning_completed",
         "stage2_method": "check_passed",
+        "confidence": 0.35,
         "explanation": chk["explanation"],
     }
 

@@ -7,6 +7,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
+from sqlalchemy.exc import IntegrityError
 
 from app.core.config import Settings
 from app.db.session import get_runtime_engine
@@ -586,21 +587,25 @@ def student_report_check_item_problem(
 @university_router.post("/departments", status_code=status.HTTP_201_CREATED, response_model=DepartmentResponse)
 def uni_create_department(
     payload: CreateDepartmentRequest,
+    request: Request,
     principal: AuthenticatedPrincipal = Depends(require_roles("university_admin")),
     settings: Settings = Depends(get_app_settings),
 ) -> DepartmentResponse:
     engine = get_runtime_engine(settings.database_url)
     with engine.begin() as conn:
-        return DepartmentResponse(
-            **create_department(
-                conn,
-                tenant_id=principal.tenant_id,
-                actor_id=principal.user_id,
-                actor_role=principal.role,
-                code=payload.code,
-                name=payload.name,
+        try:
+            return DepartmentResponse(
+                **create_department(
+                    conn,
+                    tenant_id=principal.tenant_id,
+                    actor_id=principal.user_id,
+                    actor_role=principal.role,
+                    code=payload.code,
+                    name=payload.name,
+                )
             )
-        )
+        except IntegrityError as exc:
+            raise _err(status.HTTP_409_CONFLICT, "DEPARTMENT_EXISTS", "Department code already exists in tenant.", request) from exc
 
 
 @university_router.get("/departments", response_model=DepartmentsListResponse)
@@ -618,21 +623,25 @@ def uni_list_departments(
 @university_router.post("/batches", status_code=status.HTTP_201_CREATED, response_model=BatchResponse)
 def uni_create_batch(
     payload: CreateBatchRequest,
+    request: Request,
     principal: AuthenticatedPrincipal = Depends(require_roles("university_admin")),
     settings: Settings = Depends(get_app_settings),
 ) -> BatchResponse:
     engine = get_runtime_engine(settings.database_url)
     with engine.begin() as conn:
-        return BatchResponse(
-            **create_batch(
-                conn,
-                tenant_id=principal.tenant_id,
-                actor_id=principal.user_id,
-                actor_role=principal.role,
-                code=payload.code,
-                label=payload.label,
+        try:
+            return BatchResponse(
+                **create_batch(
+                    conn,
+                    tenant_id=principal.tenant_id,
+                    actor_id=principal.user_id,
+                    actor_role=principal.role,
+                    code=payload.code,
+                    label=payload.label,
+                )
             )
-        )
+        except IntegrityError as exc:
+            raise _err(status.HTTP_409_CONFLICT, "BATCH_EXISTS", "Batch code already exists in tenant.", request) from exc
 
 
 @university_router.get("/batches", response_model=BatchesListResponse)

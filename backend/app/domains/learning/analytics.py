@@ -133,6 +133,22 @@ def assign_student_taxonomy(
     if not member:
         raise LookupError("Student membership not found in tenant.")
 
+    if department_id is not None:
+        dept_ok = conn.execute(
+            text("SELECT 1 FROM tenant_departments WHERE id = :did"),
+            {"did": str(department_id)},
+        ).first()
+        if not dept_ok:
+            raise LookupError("Department not found in tenant.")
+
+    if batch_id is not None:
+        batch_ok = conn.execute(
+            text("SELECT 1 FROM tenant_batches WHERE id = :bid"),
+            {"bid": str(batch_id)},
+        ).first()
+        if not batch_ok:
+            raise LookupError("Batch not found in tenant.")
+
     row = conn.execute(
         text(
             """

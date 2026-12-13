@@ -260,10 +260,12 @@ def test_retake_14_day_cooldown_history_never_downgrades_and_stage2_requires_sep
                     "WHERE q.slug = 'q_sql_where_and_or'"
                 )
             ).mappings().one()
-            chk_row = conn.execute(
-                text("SELECT id AS chk_id, correct_option_key AS ans FROM skill_check_items WHERE skill_id = :sid ORDER BY slug LIMIT 1"),
+            chk_rows = conn.execute(
+                text("SELECT id AS chk_id, correct_option_key AS ans FROM skill_check_items WHERE skill_id = :sid ORDER BY slug"),
                 {"sid": str(diag_row["sid"])},
-            ).mappings().one()
+            ).mappings().all()
+            assert len(chk_rows) == 2
+            chk_row = chk_rows[0]
 
         with pytest.raises(ValueError):
             with app_engine.begin() as conn:
@@ -288,8 +290,10 @@ def test_retake_14_day_cooldown_history_never_downgrades_and_stage2_requires_sep
         assert "correct_option_key" not in fetched
         assert "explanation" not in fetched
         assert fetched["attempts_remaining"] == settings.learning_check_max_attempts
+        assert fetched["items_required"] == 2
+        assert fetched["items_passed_in_round"] == 0
 
-        # Fail max_attempts (3) times -> next attempt blocked by short retry cooldown!
+        # Fail max_attempts (3) times -> next attempt blocked by cooldown (24h default)!
         wrong_key = "b" if chk_row["ans"] != "b" else "c"
         for _ in range(settings.learning_check_max_attempts):
             with app_engine.begin() as conn:
@@ -317,16 +321,32 @@ def test_retake_14_day_cooldown_history_never_downgrades_and_stage2_requires_sep
                     selected_option_key=chk_row["ans"],
                 )
 
-        # Backdate recent check failure timestamps past retry cooldown -> retry passes and records stage2_method='check_passed'!
+        # Backdate recent check failure timestamps past cooldown -> passing 1 of 2 does NOT promote; passing 2 of 2 promotes with low confidence 0.35!
         with migrator_engine.begin() as conn:
             set_tenant_context(conn, tid)
             conn.execute(
                 text("UPDATE skill_check_attempts SET attempted_at = :past WHERE student_id = :uid"),
                 {
-                    "past": datetime.now(timezone.utc) - timedelta(minutes=settings.learning_check_retry_cooldown_minutes + 2),
+                    "past": datetime.now(timezone.utc) - timedelta(minutes=settings.learning_check_retry_cooldown_minutes + 5),
                     "uid": str(uid),
                 },
             )
+
+        with app_engine.begin() as conn:
+            first_pass = complete_learning_check(
+                conn,
+                settings=settings,
+                tenant_id=tid,
+                student_id=uid,
+                skill_id=diag_row["sid"],
+                check_item_id=chk_rows[0]["chk_id"],
+                selected_option_key=chk_rows[0]["ans"],
+            )
+        assert first_pass["passed"] is True
+        assert first_pass["skill_promoted"] is False
+        assert first_pass["items_passed_in_round"] == 1
+        assert first_pass["items_required"] == 2
+        assert first_pass["stage"] is None
 
         with app_engine.begin() as conn:
             ok_chk = complete_learning_check(
@@ -335,18 +355,20 @@ def test_retake_14_day_cooldown_history_never_downgrades_and_stage2_requires_sep
                 tenant_id=tid,
                 student_id=uid,
                 skill_id=diag_row["sid"],
-                check_item_id=chk_row["chk_id"],
-                selected_option_key=chk_row["ans"],
+                check_item_id=chk_rows[1]["chk_id"],
+                selected_option_key=chk_rows[1]["ans"],
             )
         assert ok_chk["passed"] is True
+        assert ok_chk["skill_promoted"] is True
         assert ok_chk["stage"] == "learning_completed"
         assert ok_chk["stage2_method"] == "check_passed"
+        assert float(ok_chk["confidence"]) == 0.35
 
-        # Verify stage2_method stored on both student_skill_evidence and evidence_records
+        # Verify stage2_method and low confidence stored on student_skill_evidence and evidence_records
         with app_engine.connect() as conn:
             set_tenant_context(conn, tid)
             sse_row = conn.execute(
-                text("SELECT stage, stage2_method FROM student_skill_evidence WHERE student_id = :uid AND skill_id = :sid"),
+                text("SELECT stage, stage2_method, confidence FROM student_skill_evidence WHERE student_id = :uid AND skill_id = :sid"),
                 {"uid": str(uid), "sid": str(diag_row["sid"])},
             ).mappings().one()
             er_row = conn.execute(
@@ -354,6 +376,7 @@ def test_retake_14_day_cooldown_history_never_downgrades_and_stage2_requires_sep
                 {"uid": str(uid), "sid": str(diag_row["sid"])},
             ).mappings().one()
         assert sse_row["stage"] == "learning_completed" and sse_row["stage2_method"] == "check_passed"
+        assert float(sse_row["confidence"]) == 0.35
         assert er_row["stage"] == "learning_completed" and er_row["stage2_method"] == "check_passed"
 
         # 2. Seed an assessment_verified Stage 3 skill under migrator (reached via 'other' prior/external stage or Stage 3 directly)

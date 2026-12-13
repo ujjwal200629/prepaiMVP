@@ -43,17 +43,16 @@ Primary goal: drive 20–30 minute daily evidence-building loops and maintain a 
 
 Strictly tenant-scoped via JWT `tenant_id` + PostgreSQL RLS (`app.current_tenant_id`). Universities **cannot** edit PrepAI curriculum or author assessments.
 
-### Core Modules & Behavior
-1. **Cohort Dashboard (`/university/dashboard` — Phase 1 basic, Phase 6 full)**
-   - Readiness Band breakdown across enrolled cohort (`Not Ready`, `Developing`, `Interview Ready`, `Placement Ready`), 7-day / 30-day active engagement, and verification funnel (`Stage 1 -> Stage 4`).
-2. **Departments & Batches (`/university/departments`, `/university/batches`)**
-   - Filter metrics by department (e.g., CSE, IT, B.Sc Data Science) and graduation year (`2027`, `2028`); optional read-only mapping tags to university syllabus/placement calendar dates.
-3. **Student Directory & At-Risk Radar (`/university/students`)**
-   - Searchable student table showing verified skill count, last active date, assessment pass rate, and deterministic **At-Risk Flags** (e.g., *Inactive >= 10 days*, *Failed core SQL diagnostic twice*).
-4. **Skill Distribution Analytics (`/university/skills`)**
-   - Cohort heatmap identifying systemic bottlenecks (e.g., *68% of Batch 2027 stuck below Stage 3 in SQL Aggregations*), informing faculty lab interventions.
-5. **Placement & Accreditation Reports (`/university/reports`)**
-   - Clean CSV / print-friendly cohort summaries structured for Placement Cell review and accreditation documentation (`[VERIFY]` exact NAAC/NBA/NIRF table needs during pilot discovery).
+### Thin Phase 2 Step D Scope (Active)
+- **Aggregate-Only Analytics (`/university/dashboard`):** Displays `Group summaries only` banner, overall diagnostic completion, by-department & by-batch breakdowns, and provisional pillar-level band distribution. Any cohort `< 5` (or complementary cell that could reveal a small group by subtraction) renders **`hidden to protect privacy`** with a plain explanation. No readiness score, no ranking, no student search, no CSV/per-student export.
+- **Controlled Departments & Batches RBAC:** `university_admin` can create departments/batches (`POST /api/v1/university/departments`, `.../batches`); `university_staff` receives strictly read-only views (enforced server-side with HTTP `403`).
+- **Pending Non-Enumerating Cohort Assignment Design Proposal (Pre-Build):** To avoid any cross-tenant or intra-tenant user enumeration, no student directory/search endpoint exists. Recommended options for approval:
+  1. **Option A (Invite Flow):** Extend tenant-scoped invites (`POST /api/v1/invites`) with optional `department_id` and `batch_id` so onboarding binds the cohort deterministically before activation; and/or
+  2. **Option B (Exact-Email Admin Assignment / Roster Upload):** Accept exact institution email(s) mapped strictly inside `SET LOCAL app.current_tenant_id` returning a uniform non-enumerating summary without exposing user search results or cross-tenant existence.
+
+### Phase 6 Expansion Modules (Planned — Requires Pilot Legal/DPDP & Stage 3 Verification)
+1. **At-Risk & Engagement Trends:** 7-day / 30-day active engagement and deterministic readiness bands once verified Stage 3/4 evidence and DPDP `tenant_visibility` legal basis are finalized.
+2. **Accreditation Reports (`/university/reports`):** Aggregate cohort summaries structured for Placement Cell review and accreditation documentation (`[VERIFY]` exact NAAC/NBA/NIRF table needs during pilot discovery).
 
 ---
 

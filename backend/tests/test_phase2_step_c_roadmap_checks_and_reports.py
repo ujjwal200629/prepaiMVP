@@ -132,7 +132,27 @@ def test_stage2_check_rotates_items_hides_key_and_explanation_until_pass_or_exha
             hdr = {"Authorization": f"Bearer {tok}"}
             assert client.post("/api/v1/student/consent", headers=hdr, json={"purpose": "core_analytics", "granted": True}).status_code == 201
 
-            # Attempt 1 GET: key and explanation strictly hidden; 3 remaining
+            assert settings.learning_check_retry_cooldown_minutes == 1440  # Default 24-hour cooldown
+
+            # Attempt 1 GET (and extra loads!): key & explanation hidden; loading MUST NOT consume or count attempts!
+            for _ in range(3):
+                r_probe = client.get(f"/api/v1/student/skills/{sid}/check-item", headers=hdr)
+                assert r_probe.status_code == 200
+                assert r_probe.json()["attempts_remaining"] == 3
+                assert r_probe.json()["attempts_used"] == 0
+                assert r_probe.json()["items_required"] == 2
+                assert r_probe.json()["items_passed_in_round"] == 0
+                assert len(r_probe.json()["resources"]) >= 1
+            with migrator_engine.connect() as conn:
+                set_tenant_context(conn, tid)
+                assert (
+                    conn.execute(
+                        text("SELECT count(*) FROM skill_check_attempts WHERE student_id = :uid AND skill_id = :sid"),
+                        {"uid": str(uid), "sid": sid},
+                    ).scalar_one()
+                    == 0
+                )
+
             r1 = client.get(f"/api/v1/student/skills/{sid}/check-item", headers=hdr)
             assert r1.status_code == 200
             assert "correct_option_key" not in r1.text
@@ -142,7 +162,7 @@ def test_stage2_check_rotates_items_hides_key_and_explanation_until_pass_or_exha
             cid1 = j1["check_item"]["check_item_id"]
             wrong1 = "b" if ans_by_id[cid1] != "b" else "c"
 
-            # Fail #1: remaining=2 -> explanation MUST NOT be returned early!
+            # Fail #1: remaining=2 -> explanation MUST NOT be returned early! Refreshing GET must stay at remaining=2!
             f1 = client.post(
                 f"/api/v1/student/skills/{sid}/complete-learning",
                 headers=hdr,
@@ -154,6 +174,12 @@ def test_stage2_check_rotates_items_hides_key_and_explanation_until_pass_or_exha
             assert f1.json()["passed"] is False
             assert f1.json()["attempts_remaining"] == 2
             assert f1.json()["attempts_exhausted"] is False
+
+            # Refreshing GET multiple times rotates cleanly without resetting or consuming attempts!
+            for _ in range(2):
+                r_refresh = client.get(f"/api/v1/student/skills/{sid}/check-item", headers=hdr)
+                assert r_refresh.status_code == 200
+                assert r_refresh.json()["attempts_remaining"] == 2
 
             # Attempt 2 GET: must rotate to a DIFFERENT check item!
             r2 = client.get(f"/api/v1/student/skills/{sid}/check-item", headers=hdr)
@@ -188,7 +214,7 @@ def test_stage2_check_rotates_items_hides_key_and_explanation_until_pass_or_exha
             assert cid3 != cid2
             wrong3 = "b" if ans_by_id[cid3] != "b" else "c"
 
-            # Fail #3 (attempts exhausted): remaining=0, 15m cooldown starts, explanation NOW shown (still no key!)
+            # Fail #3 (attempts exhausted): remaining=0, ~24h cooldown starts, review_resources_first=True, explanation NOW shown!
             f3 = client.post(
                 f"/api/v1/student/skills/{sid}/complete-learning",
                 headers=hdr,
@@ -200,40 +226,70 @@ def test_stage2_check_rotates_items_hides_key_and_explanation_until_pass_or_exha
             assert j3["passed"] is False
             assert j3["attempts_remaining"] == 0
             assert j3["attempts_exhausted"] is True
-            assert j3["retry_cooldown_seconds"] > 0
+            assert j3["retry_cooldown_seconds"] >= 23 * 3600
+            assert j3["review_resources_first"] is True
             assert j3["next_allowed_at"]
             assert j3["explanation"]
 
-            # Next GET during 15m cooldown -> 409 LEARNING_CHECK_COOLDOWN_ACTIVE
+            # Next GET during 24h cooldown -> 409 LEARNING_CHECK_COOLDOWN_ACTIVE
             r4 = client.get(f"/api/v1/student/skills/{sid}/check-item", headers=hdr)
             assert r4.status_code == 409
             err4 = r4.json()["error"]
             assert err4["code"] == "LEARNING_CHECK_COOLDOWN_ACTIVE"
-            assert int(err4["retry_after_seconds"]) >= 1
+            assert int(err4["retry_after_seconds"]) >= 23 * 3600
             assert err4["next_allowed_at"]
 
-            # Expire cooldown via DB timestamp backdate -> GET rotates away from cid3 & PASS reveals Stage 2 + explanation
+            # Expire 24h cooldown via DB timestamp backdate -> round resets cleanly (0/2 passed, 3/3 attempts)!
             with migrator_engine.begin() as conn:
                 set_tenant_context(conn, tid)
                 conn.execute(
                     text("UPDATE skill_check_attempts SET attempted_at = :past WHERE student_id = :uid"),
-                    {"past": datetime.now(timezone.utc) - timedelta(minutes=20), "uid": str(uid)},
+                    {"past": datetime.now(timezone.utc) - timedelta(hours=25), "uid": str(uid)},
                 )
             r5 = client.get(f"/api/v1/student/skills/{sid}/check-item", headers=hdr)
             assert r5.status_code == 200
+            assert r5.json()["attempts_remaining"] == 3
+            assert r5.json()["items_passed_in_round"] == 0
             cid5 = r5.json()["check_item"]["check_item_id"]
             assert cid5 != cid3
 
-            ok_pass = client.post(
+            # Pass item 1 of 2 -> NOT promoted yet! Skill stays Stage 0 / None!
+            ok_one = client.post(
                 f"/api/v1/student/skills/{sid}/complete-learning",
                 headers=hdr,
                 json={"check_item_id": cid5, "selected_option_key": ans_by_id[cid5]},
             )
+            assert ok_one.status_code == 200
+            j_one = ok_one.json()
+            assert j_one["passed"] is True
+            assert j_one["skill_promoted"] is False
+            assert j_one["items_passed_in_round"] == 1
+            assert j_one["items_required"] == 2
+            assert j_one["stage"] is None
+            assert j_one["explanation"]
+
+            # Next GET MUST serve the OTHER distinct check item (excluding already-passed cid5)
+            r6 = client.get(f"/api/v1/student/skills/{sid}/check-item", headers=hdr)
+            assert r6.status_code == 200
+            assert r6.json()["items_passed_in_round"] == 1
+            cid6 = r6.json()["check_item"]["check_item_id"]
+            assert cid6 != cid5
+
+            # Pass item 2 of 2 -> NOW promotes to learning_completed with low confidence 0.35!
+            ok_pass = client.post(
+                f"/api/v1/student/skills/{sid}/complete-learning",
+                headers=hdr,
+                json={"check_item_id": cid6, "selected_option_key": ans_by_id[cid6]},
+            )
             assert ok_pass.status_code == 200
             ok_j = ok_pass.json()
             assert ok_j["passed"] is True
+            assert ok_j["skill_promoted"] is True
+            assert ok_j["items_passed_in_round"] == 2
+            assert ok_j["items_required"] == 2
             assert ok_j["stage"] == "learning_completed"
             assert ok_j["stage2_method"] == "check_passed"
+            assert float(ok_j["confidence"]) == 0.35
             assert ok_j["explanation"]
     finally:
         _cleanup_tenant(migrator_engine, tid)

@@ -173,7 +173,8 @@ def _upsert_env_file(
         "DEMO_MODE=false\n"
         "DIAGNOSTIC_RETAKE_COOLDOWN_DAYS=14\n"
         "LEARNING_CHECK_MAX_ATTEMPTS=3\n"
-        "LEARNING_CHECK_RETRY_COOLDOWN_MINUTES=15\n"
+        "LEARNING_CHECK_REQUIRED_ITEMS=2\n"
+        "LEARNING_CHECK_RETRY_COOLDOWN_MINUTES=1440\n"
     )
     path.write_text(content, encoding="utf-8")
 

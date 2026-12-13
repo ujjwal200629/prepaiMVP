@@ -270,7 +270,7 @@ export default function StudentDashboardPage() {
                                 Done
                               </span>
                               <span className="max-w-xs text-right text-[11px] text-slate-600">
-                                Checked off — comprehension check is still required for Stage 2.
+                                Checked off — passing the 2-item short check is still required for Stage 2.
                               </span>
                             </>
                           ) : (

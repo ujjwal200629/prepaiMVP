@@ -20,10 +20,14 @@ interface Stage2CheckPanelProps {
   onClose: () => void;
 }
 
-function formatCountdown(totalSecs: number): string {
+function formatCooldownWait(totalSecs: number): string {
   const bounded = Math.max(0, Math.floor(totalSecs));
-  const mins = Math.floor(bounded / 60);
+  const hrs = Math.floor(bounded / 3600);
+  const mins = Math.floor((bounded % 3600) / 60);
   const secs = bounded % 60;
+  if (hrs > 0) {
+    return `${String(hrs).padStart(2, "0")}:${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+  }
   return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
 }
 
@@ -65,14 +69,14 @@ export function Stage2CheckPanel({
         return;
       }
       if (err instanceof ApiError && err.status === 409 && err.code === "LEARNING_CHECK_COOLDOWN_ACTIVE") {
-        const secs = Number(err.details?.retry_after_seconds ?? 900);
+        const secs = Number(err.details?.retry_after_seconds ?? 86400);
         const nxt = typeof err.details?.next_allowed_at === "string" ? err.details.next_allowed_at : null;
-        setCooldownSecs(Number.isFinite(secs) && secs > 0 ? secs : 900);
+        setCooldownSecs(Number.isFinite(secs) && secs > 0 ? secs : 86400);
         setNextAllowedAt(nxt);
         setCooldownAlert(err.message);
         setCheckData(null);
       } else {
-        setError(err instanceof ApiError ? err.message : "Could not load Stage 2 check question.");
+        setError(err instanceof ApiError ? err.message : "Could not load Stage 2 short check question.");
       }
     } finally {
       setLoading(false);
@@ -102,9 +106,9 @@ export function Stage2CheckPanel({
         selected_option_key: selectedKey,
       });
       setSubmitResult(res);
-      if (res.passed) {
+      if (res.passed && res.skill_promoted) {
         await onSkillPromotedRef.current();
-      } else if (res.attempts_exhausted && res.retry_cooldown_seconds) {
+      } else if (!res.passed && res.attempts_exhausted && res.retry_cooldown_seconds) {
         setCooldownSecs(res.retry_cooldown_seconds);
         setNextAllowedAt(res.next_allowed_at ?? null);
       }
@@ -114,13 +118,13 @@ export function Stage2CheckPanel({
         return;
       }
       if (err instanceof ApiError && err.status === 409 && err.code === "LEARNING_CHECK_COOLDOWN_ACTIVE") {
-        const secs = Number(err.details?.retry_after_seconds ?? 900);
+        const secs = Number(err.details?.retry_after_seconds ?? 86400);
         const nxt = typeof err.details?.next_allowed_at === "string" ? err.details.next_allowed_at : null;
-        setCooldownSecs(Number.isFinite(secs) && secs > 0 ? secs : 900);
+        setCooldownSecs(Number.isFinite(secs) && secs > 0 ? secs : 86400);
         setNextAllowedAt(nxt);
         setCooldownAlert(err.message);
       } else {
-        setError(err instanceof ApiError ? err.message : "Could not submit Stage 2 check answer.");
+        setError(err instanceof ApiError ? err.message : "Could not submit short check answer.");
       }
     } finally {
       setSubmitting(false);
@@ -133,17 +137,36 @@ export function Stage2CheckPanel({
       ? submitResult.attempts_remaining
       : checkData?.attempts_remaining ?? skill.check_status.attempts_remaining;
   const maxAttempts = checkData?.max_attempts ?? skill.check_status.max_attempts;
+  const itemsPassedInRound =
+    submitResult && typeof submitResult.items_passed_in_round === "number"
+      ? submitResult.items_passed_in_round
+      : checkData?.items_passed_in_round ?? skill.check_status.items_passed_in_round ?? 0;
+  const itemsRequired =
+    submitResult?.items_required ?? checkData?.items_required ?? skill.check_status.items_required ?? 2;
+
+  // Combine direct + API-supplied curated resources cleanly without duplicates
+  const resourceMap = new Map<string, { url: string; title: string; duration_mins: number }>();
+  for (const r of skill.resources) {
+    resourceMap.set(r.url, { url: r.url, title: r.title, duration_mins: r.duration_mins });
+  }
+  for (const r of checkData?.resources ?? []) {
+    if (!resourceMap.has(r.url)) {
+      resourceMap.set(r.url, { url: r.url, title: r.title, duration_mins: r.duration_mins });
+    }
+  }
+  const skillResources = Array.from(resourceMap.values());
 
   return (
     <section
-      aria-label={`Stage 2 Comprehension Check — ${skill.name}`}
+      aria-label={`Stage 2 Short Check — ${skill.name}`}
       className="space-y-4 rounded-xl border-2 border-blue-200 bg-white p-4 shadow-sm sm:p-5"
     >
       <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-200 pb-3">
         <div className="min-w-0">
-          <h3 className="text-base font-bold text-slate-900">Stage 2 Comprehension Check: {skill.name}</h3>
+          <h3 className="text-base font-bold text-slate-900">Stage 2 Short Check: {skill.name}</h3>
           <p className="mt-1 text-xs text-slate-600">
-            Marking a plan item done does not change a skill&apos;s stage; only passing a check does.
+            Requires answering both check items (2 of 2) correctly. Marking a plan item done does not change a
+            skill&apos;s stage; only passing this short check does.
           </p>
         </div>
         <button
@@ -164,10 +187,11 @@ export function Stage2CheckPanel({
       )}
 
       {cooldownAlert && (
-        <div role="alert" className="space-y-1.5 rounded-lg border border-amber-300 bg-amber-50 p-3.5 text-xs text-amber-950">
-          <p className="font-semibold">15-minute cooldown active — {cooldownAlert}</p>
+        <div role="alert" className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-3.5 text-xs text-amber-950">
+          <p className="font-semibold">24-hour cooldown active — {cooldownAlert}</p>
           <p>
-            Time remaining: <span className="font-mono font-bold">{formatCountdown(cooldownSecs)}</span>
+            Review this skill&apos;s curated resources first before your next attempt. Time remaining:{" "}
+            <span className="font-mono font-bold">{formatCooldownWait(cooldownSecs)}</span>
             {nextAllowedAt && (
               <>
                 {" "}
@@ -175,16 +199,34 @@ export function Stage2CheckPanel({
               </>
             )}
           </p>
+          {skillResources.length > 0 && (
+            <ul className="space-y-1 pt-1">
+              {skillResources.map((r) => (
+                <li key={r.url}>
+                  <a
+                    href={r.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-semibold text-blue-700 hover:underline"
+                  >
+                    {r.title} ↗
+                  </a>{" "}
+                  <span className="text-[11px] text-slate-600">({r.duration_mins} min)</span>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       )}
 
       {loading ? (
-        <p className="text-xs text-slate-600">Loading Stage 2 check question...</p>
+        <p className="text-xs text-slate-600">Loading Stage 2 short check question...</p>
       ) : checkData ? (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-700">
             <span className="font-semibold">
-              {remainingAttempts} of {maxAttempts} attempts remaining
+              {itemsPassedInRound} of {itemsRequired} items passed · {remainingAttempts} of {maxAttempts} attempts
+              remaining
             </span>
             <span className="rounded bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700">
               Difficulty L{checkData.check_item.difficulty}
@@ -236,9 +278,32 @@ export function Stage2CheckPanel({
             </button>
           )}
 
-          {submitResult && submitResult.passed && (
+          {submitResult && submitResult.passed && !submitResult.skill_promoted && (
+            <div role="status" className="space-y-2 rounded-lg border border-blue-200 bg-blue-50 p-3.5 text-xs text-blue-950">
+              <p className="font-bold">
+                {itemsPassedInRound} of {itemsRequired} items passed — answer the second check item to complete Stage 2.
+              </p>
+              {submitResult.explanation && (
+                <p>
+                  <span className="font-semibold">Explanation:</span> {submitResult.explanation}
+                </p>
+              )}
+              <button
+                type="button"
+                onClick={() => void loadItem()}
+                className="rounded-lg bg-blue-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-800"
+              >
+                Continue to check item 2 of 2
+              </button>
+            </div>
+          )}
+
+          {submitResult && submitResult.passed && submitResult.skill_promoted && (
             <div role="status" className="space-y-2 rounded-lg border border-emerald-300 bg-emerald-50 p-3.5 text-xs text-emerald-950">
-              <p className="font-bold">Stage 2 verified — Learning completed (passed a check)</p>
+              <p className="font-bold">
+                Learning completed — passed a short check ({itemsPassedInRound} of {itemsRequired} items, low confidence
+                0.35 — preliminary check only)
+              </p>
               {submitResult.explanation && (
                 <p>
                   <span className="font-semibold">Explanation:</span> {submitResult.explanation}
@@ -250,7 +315,7 @@ export function Stage2CheckPanel({
           {submitResult && !submitResult.passed && !submitResult.attempts_exhausted && (
             <div role="status" className="space-y-3 rounded-lg border border-amber-300 bg-amber-50 p-3.5 text-xs text-amber-950">
               <p className="font-semibold">
-                Not quite right yet — review the topic resources and try another check question.{" "}
+                Not quite right yet — review the skill resources and try another check question.{" "}
                 <span>{submitResult.attempts_remaining} of {maxAttempts} attempts remaining.</span>
               </p>
               <button
@@ -266,10 +331,11 @@ export function Stage2CheckPanel({
           {submitResult && !submitResult.passed && submitResult.attempts_exhausted && (
             <div role="alert" className="space-y-2 rounded-lg border border-red-200 bg-red-50 p-3.5 text-xs text-red-950">
               <p className="font-bold">
-                15-minute cooldown active — 0 of {maxAttempts} attempts remaining.
+                24-hour cooldown active — 0 of {maxAttempts} attempts remaining.
               </p>
               <p>
-                Retry available in <span className="font-mono font-bold">{formatCountdown(cooldownSecs)}</span>
+                Review this skill&apos;s curated resources first before trying again. Retry available in{" "}
+                <span className="font-mono font-bold">{formatCooldownWait(cooldownSecs)}</span>
                 {nextAllowedAt && (
                   <>
                     {" "}
@@ -277,6 +343,23 @@ export function Stage2CheckPanel({
                   </>
                 )}
               </p>
+              {skillResources.length > 0 && (
+                <ul className="space-y-1 pt-1">
+                  {skillResources.map((r) => (
+                    <li key={r.url}>
+                      <a
+                        href={r.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="font-semibold text-blue-700 hover:underline"
+                      >
+                        {r.title} ↗
+                      </a>{" "}
+                      <span className="text-[11px] text-slate-600">({r.duration_mins} min)</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
               {submitResult.explanation && (
                 <p className="mt-2 rounded border border-red-200 bg-white p-2.5 text-slate-900">
                   <span className="font-semibold">Explanation:</span> {submitResult.explanation}

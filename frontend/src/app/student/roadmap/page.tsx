@@ -49,10 +49,10 @@ const EVIDENCE_STAGES_LEGEND = [
     description: "Starting estimate from unproctored baseline questions only; never proves mastery.",
   },
   {
-    label: "Learning completed (Passed a check)",
+    label: "Learning completed (passed a short check)",
     badgeClass: "border-emerald-300 bg-emerald-100 text-emerald-950",
     description:
-      "Verified by passing a separate comprehension check after learning. Marking a plan item done does not change a skill's stage; only passing a check does.",
+      "Passed a short 2-item check after learning (low confidence 0.35 — preliminary check only). Marking a plan item done does not change a skill's stage; only passing the check does.",
   },
   {
     label: "Assessment verified (Available in a later phase)",
@@ -83,9 +83,12 @@ function getSkillStageDisplay(skill: RoadmapSkill): { text: string; badgeClass: 
   }
   if (skill.stage === 2) {
     return {
-      text: "Learning completed (Passed a check)",
+      text: "Learning completed — passed a short check",
       badgeClass: "border-emerald-300 bg-emerald-100 text-emerald-950",
-      helperNote: skill.stage2_method === "check_passed" ? "Passed Stage 2 comprehension check." : "Stage 2 complete.",
+      helperNote:
+        skill.stage2_method === "check_passed"
+          ? "Passed a short 2-item check (low confidence 0.35; preliminary learning check only)."
+          : "Stage 2 complete (low confidence).",
     };
   }
   if (skill.diagnostic_estimate) {
@@ -318,7 +321,7 @@ export default function StudentRoadmapPage() {
                             <div className="flex shrink-0 flex-col items-stretch gap-1.5 sm:items-end">
                               {skill.stage >= 2 ? (
                                 <span className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-center text-xs font-semibold text-emerald-900">
-                                  Stage 2 verified
+                                  Passed a short check
                                 </span>
                               ) : (
                                 <button
@@ -326,12 +329,14 @@ export default function StudentRoadmapPage() {
                                   onClick={() => setActiveCheckSkill(skill)}
                                   className="rounded-lg bg-blue-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-800"
                                 >
-                                  Verify learning (Stage 2 check)
+                                  {(skill.check_status.items_passed_in_round ?? 0) > 0
+                                    ? `Continue short check (${skill.check_status.items_passed_in_round}/${skill.check_status.items_required ?? 2})`
+                                    : "Start short check"}
                                 </button>
                               )}
                               {skill.stage < 2 && inCooldown && (
                                 <span className="text-[11px] font-medium text-amber-800">
-                                  Cooldown active (15 min wait)
+                                  Cooldown active (24h — review resources first)
                                 </span>
                               )}
                               {skill.stage < 2 && !inCooldown && (
