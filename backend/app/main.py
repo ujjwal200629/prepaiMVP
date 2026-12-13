@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
@@ -78,6 +79,23 @@ def create_app(
                 }
             },
             headers=exc.headers,
+        )
+
+    @app.exception_handler(RequestValidationError)
+    async def structured_validation_exception_handler(
+        request: Request, exc: RequestValidationError
+    ) -> JSONResponse:
+        """Return generic structured 422 envelope without reflecting raw payload inputs (e.g. email batches)."""
+        del exc
+        return JSONResponse(
+            status_code=422,
+            content={
+                "error": {
+                    "code": "VALIDATION_ERROR",
+                    "message": "Invalid request payload.",
+                    "request_id": getattr(request.state, "request_id", ""),
+                }
+            },
         )
 
     app.add_middleware(

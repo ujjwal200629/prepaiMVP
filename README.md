@@ -93,6 +93,18 @@ Set-Service postgresql-x64-18 -StartupType Disabled
 
 ---
 
-## 4. Current Status & Next Step
+## 4. Running Locally & Current Status
 
-Phase 1 Slices 1.1 through 1.4 are implemented and tested locally (including `D:\caches\ms-playwright` standalone E2E flow). Next step: founder review of the proposed thin Phase 2 slice (no LLM yet) in [docs/ROADMAP_AND_BACKLOG.md](./docs/ROADMAP_AND_BACKLOG.md) before writing Phase 2 code.
+- **Canonical Backend Start Command:**
+  ```powershell
+  Set-Location d:\prepaiMVP\backend
+  d:\prepaiMVP\.venv\Scripts\uvicorn.exe app.main:create_app --factory --host 127.0.0.1 --port 8000
+  ```
+  *(Note: `app.main:app` is also exported as a module-level instance of `create_app()`, so `app.main:app` also starts the same app, while `app.main:create_app --factory` is the canonical factory form.)*
+- **Canonical Frontend Start Command (built):**
+  ```powershell
+  Set-Location d:\prepaiMVP\frontend
+  npm run build; npm run start
+  ```
+
+Phase 1 Slices 1.1–1.4 and Thin Phase 2 Steps A–D (plus cohort invites & exact-email assignment) are implemented locally against PostgreSQL 16 (port `5433`). Wait for review before Phase 3.

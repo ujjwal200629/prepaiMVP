@@ -41,7 +41,7 @@
 | `GET /api/v1/auth/me` | Auth | Returns active verified principal metadata (`user_id`, `tenant_id`, `role`, `email`, `full_name`) |
 | `GET/POST /api/v1/student/consent` | `student` | View & record append-only DPDP consents (`core_analytics` required; `tenant_visibility` optional) |
 | `GET /api/v1/student/dashboard` | `student` | Consent-gated (`403 CONSENT_REQUIRED`) minimal `SIMULATED` Student Portal shell |
-| `GET/POST /api/v1/admin/invites` | `university_admin` | Create & list tenant-scoped email-bound hashed invites (never `super_admin`) |
+| `GET/POST /api/v1/admin/invites` | `university_admin` | Create & list tenant-scoped email-bound hashed invites (never `super_admin`; Option A supports optional same-tenant active `department_id` & `batch_id` on `role='student'` invites applied on acceptance) |
 | `GET /api/v1/university/overview` | `university_*` | Minimal `SIMULATED`-labelled University Portal shell overview (expanded in Phase 6) |
 | `GET /api/v1/admin/tenants` | `super_admin` | Audited `prepai_platform` tenant listing + `SIMULATED` ops shell summary |
 | `GET /api/v1/ai/provider-status` | Auth | Reports active `LLMProvider` (`mock`, `simulated=true`) and tenant usage stub summary |
@@ -67,7 +67,8 @@
 | `POST/GET /api/v1/university/departments` | `university_admin` (write) / `university_*` (read) | Admin-controlled department list inside tenant |
 | `POST/GET /api/v1/university/batches` | `university_admin` (write) / `university_*` (read) | Admin-controlled batch list inside tenant |
 | `PATCH /api/v1/university/assignments` | `university_admin` | Assigns verified student to controlled `department_id` / `batch_id` (audit-logged; returns `{assigned, department_id, batch_id}` without echoing student IDs) |
-| `GET /api/v1/university/analytics` | `university_admin`, `university_staff` | Aggregate-only cohort analytics (`n < 5` suppression + complementary differencing suppression; **all `/api/v1/university/*` OpenAPI response schemas strictly exclude per-student fields**) |
+| `POST /api/v1/university/assignments/by-email` | `university_admin` | Option B exact-email cohort assignment (max `200` emails/request; `20/hr` per-admin rate limit `429 Retry-After`; restricts to `tenants.allowed_domains`; equal lookup work; HTTP `200 {"assignments_applied": N}` with non-existing/other-tenant/disallowed indistinguishable as `0`; audit logs counts only without email strings) |
+| `GET /api/v1/university/analytics` | `university_admin`, `university_staff` | Aggregate-only cohort analytics using server clock; denominator = all active email-verified registered students in tenant; unassigned students appear only in Overall Institution totals; Stage 2 checks excluded (`n < 5` + complementary differencing suppression; **all `/api/v1/university/*` schemas forbid per-student fields**) |
 
 ### Phase 2B (Deferred): Notes, Grounded Mentor, Outbox & Content Flags
 | Method & Path | Role | Purpose |

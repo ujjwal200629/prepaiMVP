@@ -523,3 +523,16 @@ export async function createUniversityBatch(payload: { code: string; label: stri
   if (!res.ok) throw await parseApiError(res);
   return (await res.json()) as UniversityBatch;
 }
+
+export async function assignUniversityStudentsByEmail(payload: {
+  emails: string[];
+  department_id?: string | null;
+  batch_id?: string | null;
+}): Promise<{ assignments_applied: number }> {
+  const res = await apiFetch("/api/v1/university/assignments/by-email", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) throw await parseApiError(res);
+  return (await res.json()) as { assignments_applied: number };
+}

@@ -64,6 +64,8 @@ class Settings(BaseSettings):
     learning_check_max_attempts: int = 3
     learning_check_required_items: int = 2
     learning_check_retry_cooldown_minutes: int = 1440
+    university_email_assignment_rate_limit: int = 20
+    university_email_assignment_window_seconds: int = 3600
 
     @property
     def effective_cookie_secure(self) -> bool:

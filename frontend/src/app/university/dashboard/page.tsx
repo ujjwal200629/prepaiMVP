@@ -5,6 +5,7 @@ import { PortalShell } from "@/components/PortalShell";
 import { useAuth } from "@/context/AuthContext";
 import { ApiError } from "@/lib/auth-client";
 import {
+  assignUniversityStudentsByEmail,
   createUniversityBatch,
   createUniversityDepartment,
   fetchUniversityAnalytics,
@@ -34,7 +35,9 @@ function renderCohortCompletion(bucket: UniversityCohortBucket) {
   if (bucket.completion_suppressed) {
     return (
       <div className="space-y-1 text-xs">
-        <p className="font-semibold text-slate-900">{bucket.total_students ?? 0} enrolled</p>
+        {bucket.total_students !== null && bucket.total_students !== undefined && (
+          <p className="font-semibold text-slate-900">{bucket.total_students} enrolled</p>
+        )}
         <span className="inline-block rounded bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-950">
           Completion count hidden to protect privacy
         </span>
@@ -71,6 +74,14 @@ export default function UniversityDashboardPage() {
   const [batchLabel, setBatchLabel] = useState("");
   const [batchError, setBatchError] = useState("");
   const [batchBusy, setBatchBusy] = useState(false);
+
+  // Admin-only narrow exact-email assignment form state (Option B)
+  const [assignDeptId, setAssignDeptId] = useState("");
+  const [assignBatchId, setAssignBatchId] = useState("");
+  const [assignEmailsText, setAssignEmailsText] = useState("");
+  const [assignBusy, setAssignBusy] = useState(false);
+  const [assignError, setAssignError] = useState("");
+  const [assignResultMsg, setAssignResultMsg] = useState("");
 
   const loadData = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
@@ -137,6 +148,41 @@ export default function UniversityDashboardPage() {
     }
   }
 
+  async function handleAssignByEmail(e: FormEvent) {
+    e.preventDefault();
+    const parsed = assignEmailsText
+      .split(/[\s,;]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (parsed.length === 0) {
+      setAssignError("Enter at least one exact institutional email.");
+      return;
+    }
+    if (parsed.length > 200) {
+      setAssignError("Maximum 200 emails per request.");
+      return;
+    }
+    setAssignBusy(true);
+    setAssignError("");
+    setAssignResultMsg("");
+    try {
+      const res = await assignUniversityStudentsByEmail({
+        emails: parsed,
+        department_id: assignDeptId || null,
+        batch_id: assignBatchId || null,
+      });
+      setAssignResultMsg(
+        `Processed: ${res.assignments_applied} assignment(s) applied. (Non-existent, off-domain, or out-of-tenant emails count as 0.)`,
+      );
+      setAssignEmailsText("");
+      await loadData(true);
+    } catch (err) {
+      setAssignError(err instanceof ApiError ? err.message : "Could not process cohort assignment request.");
+    } finally {
+      setAssignBusy(false);
+    }
+  }
+
   const hasZeroStudents = Boolean(analytics && analytics.overall.total_students === 0);
 
   return (
@@ -174,7 +220,9 @@ export default function UniversityDashboardPage() {
               <div>
                 <h2 className="text-base font-bold text-slate-900">Diagnostic Completion</h2>
                 <p className="mt-0.5 text-xs text-slate-600">
-                  Cohort completion across your institution&apos;s controlled departments and batches.
+                  Completion denominator includes all active, email-verified students registered in your institution
+                  (not only students who started a diagnostic). Students without an assigned department or batch appear
+                  only in Overall Institution totals.
                 </p>
               </div>
 
@@ -429,12 +477,101 @@ export default function UniversityDashboardPage() {
                 </div>
               </div>
 
+              {isAdmin && (
+                <form
+                  onSubmit={(e) => void handleAssignByEmail(e)}
+                  className="space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-4 text-xs"
+                >
+                  <div>
+                    <h3 className="text-sm font-semibold text-slate-900">
+                      Exact-Email Cohort Assignment (Registered Students Only)
+                    </h3>
+                    <p className="mt-0.5 text-slate-600">
+                      Assign already-registered student accounts by exact institutional email (up to 200 per request).
+                      User search is disabled; only the applied count is returned.
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                      <label htmlFor="assign-dept" className="block font-medium text-slate-800">
+                        Target department
+                      </label>
+                      <select
+                        id="assign-dept"
+                        value={assignDeptId}
+                        onChange={(e) => setAssignDeptId(e.target.value)}
+                        className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
+                      >
+                        <option value="">None / keep unset</option>
+                        {departments.map((d) => (
+                          <option key={d.id} value={d.id}>
+                            {d.name} ({d.code})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label htmlFor="assign-batch" className="block font-medium text-slate-800">
+                        Target batch
+                      </label>
+                      <select
+                        id="assign-batch"
+                        value={assignBatchId}
+                        onChange={(e) => setAssignBatchId(e.target.value)}
+                        className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
+                      >
+                        <option value="">None / keep unset</option>
+                        {batches.map((b) => (
+                          <option key={b.id} value={b.id}>
+                            {b.label} ({b.code})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label htmlFor="assign-emails" className="block font-medium text-slate-800">
+                      Registered student emails (exact, max 200)
+                    </label>
+                    <textarea
+                      id="assign-emails"
+                      rows={3}
+                      value={assignEmailsText}
+                      onChange={(e) => setAssignEmailsText(e.target.value)}
+                      placeholder="stu1@uni.edu&#10;stu2@uni.edu"
+                      className="mt-1 w-full rounded-md border border-slate-300 bg-white p-2.5 text-xs text-slate-900"
+                    />
+                  </div>
+
+                  {assignError && (
+                    <p role="alert" className="rounded border border-red-200 bg-red-50 px-2.5 py-1.5 text-xs text-red-700">
+                      {assignError}
+                    </p>
+                  )}
+                  {assignResultMsg && (
+                    <p role="status" className="rounded border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs text-emerald-900">
+                      {assignResultMsg}
+                    </p>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={assignBusy}
+                    className="w-full rounded-lg bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50 sm:w-auto"
+                  >
+                    {assignBusy ? "Applying..." : "Assign to cohort"}
+                  </button>
+                </form>
+              )}
+
               <div className="rounded-lg border border-slate-200 bg-slate-50 p-3.5 text-xs text-slate-700">
-                <p className="font-semibold text-slate-900">Student Cohort Assignment (Pending Design Review)</p>
+                <p className="font-semibold text-slate-900">Privacy Notice on Cohort Assignment</p>
                 <p className="mt-1">
-                  User search and student rosters are disabled here so accounts cannot be enumerated. Next step options:
-                  bind department/batch directly in tenant-scoped student invites, or accept exact-email assignment by a
-                  University Admin with uniform responses.
+                  User search and student directories are disabled across this portal. Administrators can attach cohorts
+                  to new student invites (Option A) or assign existing accounts by exact institutional email above with
+                  uniform non-enumerating count responses (Option B).
                 </p>
               </div>
             </section>

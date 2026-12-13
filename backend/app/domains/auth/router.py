@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import uuid
 from typing import Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Request, status
@@ -71,6 +72,8 @@ class CreateInviteRequest(BaseModel):
 
     email: str = Field(min_length=5, max_length=320)
     role: Literal["student", "university_staff", "university_admin"]
+    department_id: uuid.UUID | None = None
+    batch_id: uuid.UUID | None = None
 
 
 class AcceptInviteRequest(BaseModel):
@@ -502,19 +505,26 @@ def admin_create_invite(
     request: Request,
     principal: AuthenticatedPrincipal = Depends(require_roles("university_admin")),
     settings: Settings = Depends(get_app_settings),
-) -> dict[str, str]:
-    """Create a tenant-scoped, email-bound invitation and schedule invite email."""
+) -> dict[str, object]:
+    """Create a tenant-scoped, email-bound invitation (optionally binding cohort) and schedule invite email."""
     engine = get_runtime_engine(settings.database_url)
     with engine.begin() as conn:
-        outcome = create_invite(
-            conn,
-            settings=settings,
-            tenant_id=principal.tenant_id,
-            invited_by_user_id=principal.user_id,
-            actor_role=principal.role,
-            email=payload.email,
-            role=payload.role,
-        )
+        try:
+            outcome = create_invite(
+                conn,
+                settings=settings,
+                tenant_id=principal.tenant_id,
+                invited_by_user_id=principal.user_id,
+                actor_role=principal.role,
+                email=payload.email,
+                role=payload.role,
+                department_id=payload.department_id,
+                batch_id=payload.batch_id,
+            )
+        except LookupError as exc:
+            return _error_response(status.HTTP_404_NOT_FOUND, "COHORT_NOT_FOUND", str(exc), request)
+        except ValueError as exc:
+            return _error_response(status.HTTP_400_BAD_REQUEST, "INVALID_INVITE_REQUEST", str(exc), request)
 
     email_sender = request.app.state.email_sender
     background_tasks.add_task(
@@ -529,6 +539,8 @@ def admin_create_invite(
         "id": str(outcome.invite_id),
         "email": outcome.email,
         "role": outcome.role,
+        "department_id": str(outcome.department_id) if outcome.department_id else None,
+        "batch_id": str(outcome.batch_id) if outcome.batch_id else None,
         "expires_at": outcome.expires_at.isoformat(),
     }
 

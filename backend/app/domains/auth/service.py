@@ -83,6 +83,8 @@ class InviteCreatedOutcome:
     role: str
     expires_at: datetime
     raw_token: str
+    department_id: uuid.UUID | None = None
+    batch_id: uuid.UUID | None = None
 
 
 @dataclass(frozen=True)
@@ -953,11 +955,15 @@ def create_invite(
     actor_role: str,
     email: str,
     role: str,
+    department_id: uuid.UUID | None = None,
+    batch_id: uuid.UUID | None = None,
 ) -> InviteCreatedOutcome:
-    """Create a >=128-bit hashed, single-use, email-bound invitation (never super_admin)."""
+    """Create a >=128-bit hashed, single-use, email-bound invitation (optionally binding student cohort)."""
     normalized_email = email.strip().lower()
     if role not in _INVITABLE_ROLES:
         raise ValueError(f"Role {role!r} cannot be invited.")
+    if (department_id is not None or batch_id is not None) and role != "student":
+        raise ValueError("Department and batch cohorts may only be attached to student invitations.")
 
     set_tenant_context(conn, tenant_id)
     is_uni = conn.execute(
@@ -966,6 +972,22 @@ def create_invite(
     ).scalar_one()
     if not is_uni:
         raise PermissionError("Invitations are only permitted within university tenants.")
+
+    if department_id is not None:
+        dept_ok = conn.execute(
+            text("SELECT 1 FROM tenant_departments WHERE id = :did AND is_active IS TRUE"),
+            {"did": str(department_id)},
+        ).first()
+        if not dept_ok:
+            raise LookupError("Department not found in tenant.")
+
+    if batch_id is not None:
+        batch_ok = conn.execute(
+            text("SELECT 1 FROM tenant_batches WHERE id = :bid AND is_active IS TRUE"),
+            {"bid": str(batch_id)},
+        ).first()
+        if not batch_ok:
+            raise LookupError("Batch not found in tenant.")
 
     now = datetime.now(timezone.utc)
     expires_at = now + timedelta(hours=settings.invite_ttl_hours)
@@ -986,9 +1008,9 @@ def create_invite(
         text(
             """
             INSERT INTO invites (
-                id, tenant_id, email, role, token_hash, invited_by, expires_at
+                id, tenant_id, email, role, department_id, batch_id, token_hash, invited_by, expires_at
             )
-            VALUES (:id, :tid, :email, :role, :thash, :by, :exp)
+            VALUES (:id, :tid, :email, :role, :did, :bid, :thash, :by, :exp)
             """
         ),
         {
@@ -996,6 +1018,8 @@ def create_invite(
             "tid": str(tenant_id),
             "email": normalized_email,
             "role": role,
+            "did": str(department_id) if department_id else None,
+            "bid": str(batch_id) if batch_id else None,
             "thash": token_hash,
             "by": str(invited_by_user_id),
             "exp": expires_at,
@@ -1012,7 +1036,12 @@ def create_invite(
         reason="admin_invitation",
         target_type="invite",
         target_id=invite_id,
-        metadata={"invited_role": role, "email_sha256_prefix": email_hash_prefix},
+        metadata={
+            "invited_role": role,
+            "email_sha256_prefix": email_hash_prefix,
+            "department_id": str(department_id) if department_id else None,
+            "batch_id": str(batch_id) if batch_id else None,
+        },
     )
     return InviteCreatedOutcome(
         invite_id=invite_id,
@@ -1022,6 +1051,8 @@ def create_invite(
         role=role,
         expires_at=expires_at,
         raw_token=raw_token,
+        department_id=department_id,
+        batch_id=batch_id,
     )
 
 
@@ -1031,7 +1062,7 @@ def list_invites(conn: Connection, *, tenant_id: uuid.UUID) -> list[dict[str, An
     rows = conn.execute(
         text(
             """
-            SELECT id, email, role, invited_by, expires_at, accepted_at, created_at
+            SELECT id, email, role, department_id, batch_id, invited_by, expires_at, accepted_at, created_at
             FROM invites
             ORDER BY created_at DESC
             """
@@ -1042,6 +1073,8 @@ def list_invites(conn: Connection, *, tenant_id: uuid.UUID) -> list[dict[str, An
             "id": str(r["id"]),
             "email": r["email"],
             "role": r["role"],
+            "department_id": str(r["department_id"]) if r["department_id"] else None,
+            "batch_id": str(r["batch_id"]) if r["batch_id"] else None,
             "invited_by": str(r["invited_by"]),
             "expires_at": r["expires_at"].isoformat(),
             "accepted_at": r["accepted_at"].isoformat() if r["accepted_at"] else None,
@@ -1079,7 +1112,7 @@ def accept_invite(
     invite = conn.execute(
         text(
             """
-            SELECT id, email, role, expires_at, accepted_at
+            SELECT id, email, role, department_id, batch_id, expires_at, accepted_at
             FROM invites
             WHERE token_hash = :thash
             FOR UPDATE
@@ -1149,6 +1182,46 @@ def accept_invite(
         text("UPDATE invites SET accepted_at = :now WHERE id = :iid"),
         {"now": now, "iid": str(invite["id"])},
     )
+
+    invite_dept_id: uuid.UUID | None = invite["department_id"]
+    invite_batch_id: uuid.UUID | None = invite["batch_id"]
+    if role == "student" and (invite_dept_id is not None or invite_batch_id is not None):
+        if invite_dept_id is not None:
+            dept_ok = conn.execute(
+                text("SELECT 1 FROM tenant_departments WHERE id = :did AND is_active IS TRUE"),
+                {"did": str(invite_dept_id)},
+            ).first()
+            if not dept_ok:
+                raise InvalidInviteError()
+        if invite_batch_id is not None:
+            batch_ok = conn.execute(
+                text("SELECT 1 FROM tenant_batches WHERE id = :bid AND is_active IS TRUE"),
+                {"bid": str(invite_batch_id)},
+            ).first()
+            if not batch_ok:
+                raise InvalidInviteError()
+        conn.execute(
+            text(
+                """
+                INSERT INTO student_profiles (
+                    id, tenant_id, user_id, target_track, daily_minutes_budget, department_id, batch_id
+                )
+                VALUES (:id, :tid, :uid, 'data_analyst', 25, :did, :bid)
+                ON CONFLICT (tenant_id, user_id) WHERE deleted_at IS NULL DO UPDATE SET
+                    department_id = COALESCE(EXCLUDED.department_id, student_profiles.department_id),
+                    batch_id = COALESCE(EXCLUDED.batch_id, student_profiles.batch_id),
+                    updated_at = now()
+                """
+            ),
+            {
+                "id": str(uuid.uuid4()),
+                "tid": str(tenant_id),
+                "uid": str(user_id),
+                "did": str(invite_dept_id) if invite_dept_id else None,
+                "bid": str(invite_batch_id) if invite_batch_id else None,
+            },
+        )
+
     otp_code = _issue_email_otp_row(
         conn,
         settings=settings,

@@ -19,6 +19,7 @@ from app.domains.auth.dependencies import (
 from app.domains.consents.router import require_required_consents
 from app.domains.learning.analytics import (
     assign_student_taxonomy,
+    assign_students_by_exact_emails,
     create_batch,
     create_department,
     get_university_aggregate_analytics,
@@ -122,6 +123,20 @@ class AssignTaxonomyRequest(BaseModel):
     student_user_id: uuid.UUID
     department_id: uuid.UUID | None = None
     batch_id: uuid.UUID | None = None
+
+
+class AssignByEmailRequest(BaseModel):
+    """Narrow Option B exact-email cohort assignment (capped strictly at 200 emails)."""
+
+    emails: list[str] = Field(min_length=1, max_length=200)
+    department_id: uuid.UUID | None = None
+    batch_id: uuid.UUID | None = None
+
+
+class EmailCohortAssignmentResponse(BaseModel):
+    """Uniform count-only response revealing zero per-email detail or cross-tenant existence."""
+
+    assignments_applied: int
 
 
 class DepartmentResponse(BaseModel):
@@ -679,6 +694,47 @@ def uni_assign_taxonomy(
             )
         except LookupError as exc:
             raise _err(status.HTTP_404_NOT_FOUND, "STUDENT_NOT_FOUND", str(exc), request) from exc
+
+
+@university_router.post("/assignments/by-email", response_model=EmailCohortAssignmentResponse)
+def uni_assign_by_email(
+    payload: AssignByEmailRequest,
+    request: Request,
+    principal: AuthenticatedPrincipal = Depends(require_roles("university_admin")),
+    settings: Settings = Depends(get_app_settings),
+) -> EmailCohortAssignmentResponse:
+    """Assign existing verified same-tenant students to department/batch by exact institutional email."""
+    decision = request.app.state.rate_limiter.check_and_consume(
+        f"uni_email_assign:{principal.tenant_id}:{principal.user_id}",
+        limit=settings.university_email_assignment_rate_limit,
+        window_seconds=settings.university_email_assignment_window_seconds,
+    )
+    if not decision.allowed:
+        raise _err(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            "RATE_LIMIT_EXCEEDED",
+            "Too many cohort email assignment requests. Please wait before trying again.",
+            request,
+            headers={"Retry-After": str(decision.retry_after_seconds)},
+            extra={"retry_after_seconds": decision.retry_after_seconds},
+        )
+
+    engine = get_runtime_engine(settings.database_url)
+    with engine.begin() as conn:
+        try:
+            return EmailCohortAssignmentResponse(
+                **assign_students_by_exact_emails(
+                    conn,
+                    tenant_id=principal.tenant_id,
+                    actor_id=principal.user_id,
+                    actor_role=principal.role,
+                    emails=payload.emails,
+                    department_id=payload.department_id,
+                    batch_id=payload.batch_id,
+                )
+            )
+        except LookupError as exc:
+            raise _err(status.HTTP_404_NOT_FOUND, "COHORT_NOT_FOUND", str(exc), request) from exc
 
 
 @university_router.get("/analytics", response_model=UniversityAnalyticsResponse)

@@ -191,6 +191,125 @@ def assign_student_taxonomy(
     }
 
 
+def assign_students_by_exact_emails(
+    conn: Connection,
+    *,
+    tenant_id: uuid.UUID,
+    actor_id: uuid.UUID,
+    actor_role: str,
+    emails: list[str],
+    department_id: uuid.UUID | None,
+    batch_id: uuid.UUID | None,
+) -> dict[str, int]:
+    """Narrow Option B assignment: assign existing verified student accounts by exact institutional email.
+
+    Security properties:
+    - Enforces SET LOCAL app.current_tenant_id + active allowlisted tenant domains check.
+    - Non-existing, off-domain, unverified, non-student, and other-tenant emails all execute equal
+      lookup work and increment assignments_applied by 0 with identical response shape and status.
+    - Audits only counts and admin actor metadata (never stores email addresses in audit_logs).
+    """
+    set_tenant_context(conn, tenant_id)
+
+    if department_id is not None:
+        dept_ok = conn.execute(
+            text("SELECT 1 FROM tenant_departments WHERE id = :did AND is_active IS TRUE"),
+            {"did": str(department_id)},
+        ).first()
+        if not dept_ok:
+            raise LookupError("Department not found in tenant.")
+
+    if batch_id is not None:
+        batch_ok = conn.execute(
+            text("SELECT 1 FROM tenant_batches WHERE id = :bid AND is_active IS TRUE"),
+            {"bid": str(batch_id)},
+        ).first()
+        if not batch_ok:
+            raise LookupError("Batch not found in tenant.")
+
+    raw_domains = conn.execute(
+        text("SELECT public.get_tenant_allowed_domains(:tid)"),
+        {"tid": str(tenant_id)},
+    ).scalar_one_or_none()
+    allowed_set = {
+        str(d).strip().lower()
+        for d in (raw_domains or [])
+        if str(d).strip()
+    }
+
+    seen_clean: set[str] = set()
+    applied_count = 0
+    for raw_email in emails:
+        clean = raw_email.strip().lower()
+        is_dup = clean in seen_clean
+        seen_clean.add(clean)
+        domain = clean.rsplit("@", 1)[1] if "@" in clean and not clean.startswith("@") else ""
+        domain_ok = bool(domain) and (domain in allowed_set)
+
+        # Execute an identical parameterized SELECT path for every slot so non-existent, off-domain,
+        # and other-tenant slots execute matching DB work without distinguishing errors or timing shortcuts.
+        lookup_mail = clean if (not is_dup and domain_ok) else f"__skip__{uuid.uuid4()}@invalid.local"
+        student_uid = conn.execute(
+            text(
+                """
+                SELECT u.id
+                FROM users u
+                JOIN memberships m ON m.user_id = u.id AND m.tenant_id = u.tenant_id
+                WHERE lower(u.email) = :mail
+                  AND u.is_email_verified IS TRUE
+                  AND u.deleted_at IS NULL
+                  AND m.role = 'student'
+                  AND m.is_active IS TRUE
+                  AND m.deleted_at IS NULL
+                LIMIT 1
+                """
+            ),
+            {"mail": lookup_mail},
+        ).scalar_one_or_none()
+
+        if student_uid is not None:
+            conn.execute(
+                text(
+                    """
+                    INSERT INTO student_profiles (
+                        id, tenant_id, user_id, target_track, daily_minutes_budget, department_id, batch_id
+                    )
+                    VALUES (:id, :tid, :uid, 'data_analyst', 25, :did, :bid)
+                    ON CONFLICT (tenant_id, user_id) WHERE deleted_at IS NULL DO UPDATE SET
+                        department_id = EXCLUDED.department_id,
+                        batch_id = EXCLUDED.batch_id,
+                        updated_at = now()
+                    """
+                ),
+                {
+                    "id": str(uuid.uuid4()),
+                    "tid": str(tenant_id),
+                    "uid": str(student_uid),
+                    "did": str(department_id) if department_id else None,
+                    "bid": str(batch_id) if batch_id else None,
+                },
+            )
+            applied_count += 1
+
+    _insert_audit_log(
+        conn,
+        tenant_id=tenant_id,
+        actor_id=actor_id,
+        actor_role=actor_role,
+        action="student_cohort_assigned_by_email",
+        reason="controlled_email_cohort_assignment",
+        target_type="tenant",
+        target_id=tenant_id,
+        metadata={
+            "submitted_count": len(emails),
+            "applied_count": applied_count,
+            "department_id": str(department_id) if department_id else None,
+            "batch_id": str(batch_id) if batch_id else None,
+        },
+    )
+    return {"assignments_applied": applied_count}
+
+
 def apply_complementary_suppression(
     groups: list[dict[str, Any]],
     *,
@@ -304,7 +423,13 @@ def get_university_aggregate_analytics(
     *,
     tenant_id: uuid.UUID,
 ) -> dict[str, Any]:
-    """Return strictly aggregate university metrics (no per-student views; n<5 & complementary suppression)."""
+    """Return strictly aggregate university metrics (no per-student views; n<5 & complementary suppression).
+
+    Denominator definition: ALL active, email-verified registered student accounts in the tenant
+    (not only students who started a diagnostic). Students without a department or batch appear only
+    in Overall Institution totals (after internal complementary-suppression checks). Stage 2
+    ('passed a short check') records are never counted here as verified or readiness evidence.
+    """
     set_tenant_context(conn, tenant_id)
 
     overall_row = conn.execute(
@@ -314,7 +439,11 @@ def get_university_aggregate_analytics(
                 SELECT u.id
                 FROM users u
                 JOIN memberships m ON m.user_id = u.id AND m.tenant_id = u.tenant_id
-                WHERE m.role = 'student' AND m.is_active IS TRUE AND m.deleted_at IS NULL AND u.deleted_at IS NULL
+                WHERE m.role = 'student'
+                  AND m.is_active IS TRUE
+                  AND m.deleted_at IS NULL
+                  AND u.deleted_at IS NULL
+                  AND u.is_email_verified IS TRUE
             ),
             submitted AS (
                 SELECT DISTINCT student_id
@@ -334,7 +463,8 @@ def get_university_aggregate_analytics(
         [{"key": "overall", "total_students": total_n, "completed_students": comp_n}]
     )[0]
 
-    # Department 1-D breakdown (including Unassigned if non-zero)
+    # Department 1-D breakdown: unassigned students factored into complementary suppression so
+    # overall - sum(visible departments) never isolates <5, then excluded so they appear only in overall.
     dept_rows = conn.execute(
         text(
             """
@@ -343,7 +473,11 @@ def get_university_aggregate_analytics(
                 FROM users u
                 JOIN memberships m ON m.user_id = u.id AND m.tenant_id = u.tenant_id
                 LEFT JOIN student_profiles sp ON sp.user_id = u.id AND sp.deleted_at IS NULL
-                WHERE m.role = 'student' AND m.is_active IS TRUE AND m.deleted_at IS NULL AND u.deleted_at IS NULL
+                WHERE m.role = 'student'
+                  AND m.is_active IS TRUE
+                  AND m.deleted_at IS NULL
+                  AND u.deleted_at IS NULL
+                  AND u.is_email_verified IS TRUE
             ),
             submitted AS (
                 SELECT DISTINCT student_id FROM diagnostic_attempts WHERE status = 'submitted'
@@ -371,7 +505,11 @@ def get_university_aggregate_analytics(
                 FROM users u
                 JOIN memberships m ON m.user_id = u.id AND m.tenant_id = u.tenant_id
                 LEFT JOIN student_profiles sp ON sp.user_id = u.id AND sp.deleted_at IS NULL
-                WHERE m.role = 'student' AND m.is_active IS TRUE AND m.deleted_at IS NULL AND u.deleted_at IS NULL
+                WHERE m.role = 'student'
+                  AND m.is_active IS TRUE
+                  AND m.deleted_at IS NULL
+                  AND u.deleted_at IS NULL
+                  AND u.is_email_verified IS TRUE
                   AND sp.department_id IS NULL
             ),
             submitted AS (
@@ -398,17 +536,19 @@ def get_university_aggregate_analytics(
     if int(unassigned_dept["total_students"]) > 0:
         dept_input.append(
             {
-                "key": "UNASSIGNED",
+                "key": "__UNASSIGNED__",
                 "department_id": None,
-                "code": "UNASSIGNED",
-                "name": "Unassigned",
+                "code": "__UNASSIGNED__",
+                "name": "__UNASSIGNED__",
                 "total_students": int(unassigned_dept["total_students"]),
                 "completed_students": int(unassigned_dept["completed_students"]),
             }
         )
-    by_department = apply_complementary_suppression(dept_input)
+    by_department = [
+        d for d in apply_complementary_suppression(dept_input) if d["key"] != "__UNASSIGNED__"
+    ]
 
-    # Batch 1-D breakdown (including Unassigned if non-zero)
+    # Batch 1-D breakdown (unassigned included internally for differencing safety, excluded from output)
     batch_rows = conn.execute(
         text(
             """
@@ -417,7 +557,11 @@ def get_university_aggregate_analytics(
                 FROM users u
                 JOIN memberships m ON m.user_id = u.id AND m.tenant_id = u.tenant_id
                 LEFT JOIN student_profiles sp ON sp.user_id = u.id AND sp.deleted_at IS NULL
-                WHERE m.role = 'student' AND m.is_active IS TRUE AND m.deleted_at IS NULL AND u.deleted_at IS NULL
+                WHERE m.role = 'student'
+                  AND m.is_active IS TRUE
+                  AND m.deleted_at IS NULL
+                  AND u.deleted_at IS NULL
+                  AND u.is_email_verified IS TRUE
             ),
             submitted AS (
                 SELECT DISTINCT student_id FROM diagnostic_attempts WHERE status = 'submitted'
@@ -445,7 +589,11 @@ def get_university_aggregate_analytics(
                 FROM users u
                 JOIN memberships m ON m.user_id = u.id AND m.tenant_id = u.tenant_id
                 LEFT JOIN student_profiles sp ON sp.user_id = u.id AND sp.deleted_at IS NULL
-                WHERE m.role = 'student' AND m.is_active IS TRUE AND m.deleted_at IS NULL AND u.deleted_at IS NULL
+                WHERE m.role = 'student'
+                  AND m.is_active IS TRUE
+                  AND m.deleted_at IS NULL
+                  AND u.deleted_at IS NULL
+                  AND u.is_email_verified IS TRUE
                   AND sp.batch_id IS NULL
             ),
             submitted AS (
@@ -472,15 +620,17 @@ def get_university_aggregate_analytics(
     if int(unassigned_batch["total_students"]) > 0:
         batch_input.append(
             {
-                "key": "UNASSIGNED",
+                "key": "__UNASSIGNED__",
                 "batch_id": None,
-                "code": "UNASSIGNED",
-                "label": "Unassigned",
+                "code": "__UNASSIGNED__",
+                "label": "__UNASSIGNED__",
                 "total_students": int(unassigned_batch["total_students"]),
                 "completed_students": int(unassigned_batch["completed_students"]),
             }
         )
-    by_batch = apply_complementary_suppression(batch_input)
+    by_batch = [
+        b for b in apply_complementary_suppression(batch_input) if b["key"] != "__UNASSIGNED__"
+    ]
 
     # Aggregate pillar provisional band distribution across tenant (suppressed if overall < 5)
     pillar_summary: list[dict[str, Any]] = []

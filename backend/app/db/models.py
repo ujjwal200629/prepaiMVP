@@ -155,6 +155,22 @@ class Invite(Base):
             "role IN ('student', 'university_staff', 'university_admin')",
             name="ck_invites_role_non_super_admin",
         ),
+        CheckConstraint(
+            "role = 'student' OR (department_id IS NULL AND batch_id IS NULL)",
+            name="ck_invites_cohort_student_only",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "department_id"],
+            ["tenant_departments.tenant_id", "tenant_departments.id"],
+            ondelete="RESTRICT",
+            name="fk_invites_tenant_dept",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "batch_id"],
+            ["tenant_batches.tenant_id", "tenant_batches.id"],
+            ondelete="RESTRICT",
+            name="fk_invites_tenant_batch",
+        ),
         Index("ix_invites_tenant_email", "tenant_id", text("lower(email)")),
     )
 
@@ -164,6 +180,8 @@ class Invite(Base):
     )
     email: Mapped[str] = mapped_column(String(320), nullable=False)
     role: Mapped[str] = mapped_column(String(32), nullable=False)
+    department_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    batch_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
     invited_by: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False

@@ -151,17 +151,21 @@ describe("Phase 2 Step D: University Aggregate Analytics & Admin/Staff Views", (
     expect(screen.queryByRole("button", { name: /export|download|csv/i })).not.toBeInTheDocument();
     expect(screen.queryByPlaceholderText(/search student/i)).not.toBeInTheDocument();
 
-    // Suppressed cell labels + explanation
+    // Completion metrics, denominator & unassigned explanation, suppressed cell labels
     expect(screen.getAllByText(/hidden to protect privacy/i).length).toBeGreaterThanOrEqual(3);
     expect(screen.getByText(/Why numbers may be missing: cohorts with fewer than 5 students/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/all active, email-verified students registered in your institution.*appear only in Overall Institution totals/i),
+    ).toBeInTheDocument();
 
-    // Read-only view for university_staff: NO Create department or Create batch controls
+    // Read-only view for university_staff: NO Create department, Create batch, or Exact-Email assignment controls
     expect(screen.getByText(/Read-only access: only a University Admin/i)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Create department/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Create batch/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Assign to cohort/i })).not.toBeInTheDocument();
   });
 
-  it("allows university_admin to create departments and batches with accessible labels and role=alert error handling, no localStorage", async () => {
+  it("allows university_admin to create departments/batches and run narrow exact-email assignment (max 200, uniform count, no user search)", async () => {
     const lsSpy = vi.spyOn(Storage.prototype, "setItem");
     const departments = [{ id: "d1", code: "CSE", name: "Computer Science", is_active: true }];
     const batches = [{ id: "b1", code: "2027", label: "Batch 2027", is_active: true }];
@@ -199,6 +203,9 @@ describe("Phase 2 Step D: University Aggregate Analytics & Admin/Staff Views", (
           batches.push(created);
           return new Response(JSON.stringify(created), { status: 201 });
         }
+        if (t.endsWith("/api/v1/university/assignments/by-email") && init?.method === "POST") {
+          return new Response(JSON.stringify({ assignments_applied: 1 }), { status: 200 });
+        }
         throw new Error(`Unexpected ${t}`);
       }),
     );
@@ -223,15 +230,24 @@ describe("Phase 2 Step D: University Aggregate Analytics & Admin/Staff Views", (
     fireEvent.submit(deptCodeInput.closest("form") as HTMLFormElement);
 
     await waitFor(() => expect(deptPosts).toBe(2));
-    expect(await screen.findByText(/Information Technology/i)).toBeInTheDocument();
+    expect((await screen.findAllByText(/Information Technology/i)).length).toBeGreaterThanOrEqual(1);
 
     fireEvent.change(screen.getByLabelText(/Batch code/i), { target: { value: "2028" } });
     fireEvent.change(screen.getByLabelText(/Batch label/i), { target: { value: "Class of 2028" } });
     fireEvent.submit(screen.getByLabelText(/Batch code/i).closest("form") as HTMLFormElement);
-    expect(await screen.findByText(/Class of 2028/i)).toBeInTheDocument();
+    expect((await screen.findAllByText(/Class of 2028/i)).length).toBeGreaterThanOrEqual(1);
 
-    // Non-enumerating student assignment notice present without user directory/search
-    expect(screen.getByText(/Student Cohort Assignment/i)).toBeInTheDocument();
+    // Narrow Option B exact-email cohort assignment: enforces 200 cap client-side + displays uniform count only
+    const emailBox = screen.getByLabelText(/Registered student emails/i);
+    const tooMany = Array.from({ length: 201 }, (_, i) => `s${i}@a.edu`).join("\n");
+    fireEvent.change(emailBox, { target: { value: tooMany } });
+    fireEvent.submit(emailBox.closest("form") as HTMLFormElement);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/Maximum 200 emails per request/i);
+
+    fireEvent.change(screen.getByLabelText(/Target department/i), { target: { value: "d1" } });
+    fireEvent.change(emailBox, { target: { value: "stu1@a.edu\nmissing@a.edu" } });
+    fireEvent.submit(emailBox.closest("form") as HTMLFormElement);
+    expect(await screen.findByText(/1 assignment\(s\) applied\./i)).toBeInTheDocument();
     expect(lsSpy).not.toHaveBeenCalled();
   });
 

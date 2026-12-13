@@ -549,9 +549,14 @@ def test_all_university_routes_openapi_and_responses_forbid_per_student_fields()
                 headers=hdr,
                 json={"student_user_id": str(stu_uid), "department_id": r_d_post.json()["id"], "batch_id": r_b_post.json()["id"]},
             )
+            r_assign_email = client.post(
+                "/api/v1/university/assignments/by-email",
+                headers=hdr,
+                json={"emails": ["student1@unischema.edu"], "department_id": r_d_post.json()["id"], "batch_id": r_b_post.json()["id"]},
+            )
             r_an = client.get("/api/v1/university/analytics", headers=hdr)
 
-            for r in (r_over, r_d_post, r_d_get, r_b_post, r_b_get, r_assign, r_an):
+            for r in (r_over, r_d_post, r_d_get, r_b_post, r_b_get, r_assign, r_assign_email, r_an):
                 assert r.status_code in (200, 201)
                 serialized = json.dumps(r.json())
                 assert str(stu_uid) not in serialized

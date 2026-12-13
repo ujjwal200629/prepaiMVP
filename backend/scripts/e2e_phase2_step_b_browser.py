@@ -172,7 +172,8 @@ def main() -> None:
     backend_proc = subprocess.Popen(
         [
             str(ROOT_DIR / ".venv" / "Scripts" / "uvicorn.exe"),
-            "app.main:app",
+            "app.main:create_app",
+            "--factory",
             "--host",
             "127.0.0.1",
             "--port",

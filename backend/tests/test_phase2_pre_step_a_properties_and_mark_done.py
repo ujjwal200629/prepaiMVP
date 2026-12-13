@@ -170,34 +170,56 @@ def test_randomized_property_small_cohort_cannot_be_recovered_by_subtraction() -
             if not students:
                 students.append((dept_names[0], batch_names[0], rng.choice([True, False])))
 
-            ov_total = len(students)
-            ov_comp = sum(1 for _, _, c in students if c)
+            # Also test unassigned students appearing ONLY in overall (filtered from dept/batch AFTER suppression!)
+            unassigned_students = [
+                (None, None, rng.random() < 0.3)
+                for _ in range(rng.choice([0, 1, 2, 4, 6]))
+            ]
+            all_students = students + unassigned_students
+            ov_total = len(all_students)
+            ov_comp = sum(1 for _, _, c in all_students if c)
             overall_sup = apply_complementary_suppression(
                 [{"key": "overall", "total_students": ov_total, "completed_students": ov_comp}]
             )[0]
 
-            dept_raw = [
+            dept_raw_full = [
                 {
                     "key": d,
-                    "total_students": sum(1 for sd, _, _ in students if sd == d),
-                    "completed_students": sum(1 for sd, _, sc in students if sd == d and sc),
+                    "total_students": sum(1 for sd, _, _ in all_students if sd == d),
+                    "completed_students": sum(1 for sd, _, sc in all_students if sd == d and sc),
                 }
                 for d in dept_names
             ]
-            batch_raw = [
+            if unassigned_students:
+                dept_raw_full.append(
+                    {
+                        "key": "__UNASSIGNED__",
+                        "total_students": len(unassigned_students),
+                        "completed_students": sum(1 for _, _, sc in unassigned_students if sc),
+                    }
+                )
+            batch_raw_full = [
                 {
                     "key": b,
-                    "total_students": sum(1 for _, sb, _ in students if sb == b),
-                    "completed_students": sum(1 for _, sb, sc in students if sb == b and sc),
+                    "total_students": sum(1 for _, sb, _ in all_students if sb == b),
+                    "completed_students": sum(1 for _, sb, sc in all_students if sb == b and sc),
                 }
                 for b in batch_names
             ]
+            if unassigned_students:
+                batch_raw_full.append(
+                    {
+                        "key": "__UNASSIGNED__",
+                        "total_students": len(unassigned_students),
+                        "completed_students": sum(1 for _, _, sc in unassigned_students if sc),
+                    }
+                )
 
-            dept_pub = apply_complementary_suppression(dept_raw)
-            batch_pub = apply_complementary_suppression(batch_raw)
+            dept_pub_filtered = [g for g in apply_complementary_suppression(dept_raw_full) if g["key"] != "__UNASSIGNED__"]
+            batch_pub_filtered = [g for g in apply_complementary_suppression(batch_raw_full) if g["key"] != "__UNASSIGNED__"]
 
-            _assert_partition_privacy(overall_sup=overall_sup, raw_groups=dept_raw, pub_groups=dept_pub)
-            _assert_partition_privacy(overall_sup=overall_sup, raw_groups=batch_raw, pub_groups=batch_pub)
+            _assert_partition_privacy(overall_sup=overall_sup, raw_groups=dept_raw_full, pub_groups=dept_pub_filtered)
+            _assert_partition_privacy(overall_sup=overall_sup, raw_groups=batch_raw_full, pub_groups=batch_pub_filtered)
     except AssertionError as exc:
         print(f"PREPAI_COHORT_PROP_SEED={seed}")
         raise AssertionError(f"Cohort property failed (PREPAI_COHORT_PROP_SEED={seed}): {exc}") from exc
