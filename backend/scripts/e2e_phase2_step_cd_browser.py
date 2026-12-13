@@ -14,11 +14,14 @@ import os
 import secrets
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.request
 import uuid
 from pathlib import Path
 
+from alembic import command as alembic_command
+from alembic.config import Config as AlembicConfig
 from playwright.sync_api import Response, sync_playwright
 from sqlalchemy import create_engine, text
 
@@ -78,6 +81,11 @@ def _assert_web_storage_empty(page) -> None:
 
 
 def _seed_e2e_tenant(migration_url: str, *, password: str) -> dict[str, object]:
+    cfg = AlembicConfig(str(BACKEND_DIR / "alembic.ini"))
+    cfg.set_main_option("script_location", str(BACKEND_DIR / "alembic"))
+    cfg.set_main_option("sqlalchemy.url", migration_url)
+    alembic_command.upgrade(cfg, "head")
+
     engine = create_engine(migration_url, future=True)
     sync_catalog_to_db(engine, seed_dir=BACKEND_DIR / "content_seeds" / "data_analyst", verify_postgres=False)
 
@@ -253,6 +261,11 @@ def main() -> None:
     stf_email = str(seeded["stf_email"])
     wrong_text_by_chk_id: dict[str, str] = seeded["wrong_text_by_chk_id"]  # type: ignore[assignment]
 
+    uvicorn_log = tempfile.NamedTemporaryFile(mode="w+", delete=False, suffix=".log")
+    uvicorn_log_path = Path(uvicorn_log.name)
+    uvicorn_log.close()
+    uvicorn_log_fh = open(uvicorn_log_path, "w", encoding="utf-8")
+
     backend_proc = subprocess.Popen(
         [
             str(ROOT_DIR / ".venv" / "Scripts" / "uvicorn.exe"),
@@ -264,8 +277,8 @@ def main() -> None:
             "8000",
         ],
         cwd=str(BACKEND_DIR),
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
+        stdout=uvicorn_log_fh,
+        stderr=subprocess.STDOUT,
     )
 
     next_bin = FRONTEND_DIR / "node_modules" / "next" / "dist" / "bin" / "next"
@@ -315,7 +328,7 @@ def main() -> None:
             page.get_by_text("Today's Daily Plan").wait_for(timeout=15_000)
             _assert_web_storage_empty(page)
 
-            page.get_by_role("link", name="Roadmap & Checks").click()
+            page.get_by_role("link", name="Roadmap & Checks", exact=True).click()
             page.wait_for_url("**/student/roadmap", timeout=15_000)
             page.get_by_text("Learning completed (passed a short check)").wait_for(timeout=15_000)
             page.get_by_text("Available in a later phase").first.wait_for(timeout=10_000)
@@ -332,7 +345,7 @@ def main() -> None:
             fail_count = 1
             page.locator("fieldset label", has_text=wrong_text_by_chk_id[chk1_id]).locator("input[type='radio']").click()
             page.get_by_role("button", name="Submit check answer").click()
-            page.get_by_text("2 of 3 attempts remaining").wait_for(timeout=10_000)
+            page.get_by_text("2 of 3 attempts remaining").first.wait_for(timeout=10_000)
             assert page.get_by_text("Explanation:").count() == 0, "Explanation appeared after early fail #1!"
 
             # Report problem on the Stage 2 check item
@@ -349,7 +362,7 @@ def main() -> None:
             fail_count = 2
             page.locator("fieldset label", has_text=wrong_text_by_chk_id[chk2_id]).locator("input[type='radio']").click()
             page.get_by_role("button", name="Submit check answer").click()
-            page.get_by_text("1 of 3 attempts remaining").wait_for(timeout=10_000)
+            page.get_by_text("1 of 3 attempts remaining").first.wait_for(timeout=10_000)
             assert page.get_by_text("Explanation:").count() == 0, "Explanation appeared after early fail #2!"
 
             # Fail #3 -> 24h cooldown message + resource guidance + explanation only after exhaustion
@@ -359,9 +372,9 @@ def main() -> None:
             fail_count = 3
             page.locator("fieldset label", has_text=wrong_text_by_chk_id[chk3_id]).locator("input[type='radio']").click()
             page.get_by_role("button", name="Submit check answer").click()
-            page.get_by_text("24-hour cooldown active").wait_for(timeout=10_000)
-            page.get_by_text("Review this skill's curated resources first").wait_for(timeout=10_000)
-            page.get_by_text("Explanation:").wait_for(timeout=10_000)
+            page.get_by_text("24-hour cooldown active").first.wait_for(timeout=10_000)
+            page.get_by_text("Review this skill's curated resources first").first.wait_for(timeout=10_000)
+            page.get_by_text("Explanation:").first.wait_for(timeout=10_000)
             _assert_web_storage_empty(page)
 
             assert early_leaks == [], f"Early check leaks detected: {early_leaks}"
@@ -382,8 +395,8 @@ def main() -> None:
             page.wait_for_url("**/university/dashboard", timeout=20_000)
 
             page.get_by_text("Group summaries only").wait_for(timeout=15_000)
-            page.get_by_text("11 of 22 completed (50%)").wait_for(timeout=15_000)
-            page.get_by_text("6 of 12 completed (50%)").wait_for(timeout=10_000)
+            page.get_by_text("11 of 22 completed (50%)").first.wait_for(timeout=15_000)
+            page.get_by_text("6 of 12 completed (50%)").first.wait_for(timeout=10_000)
             page.get_by_text("all active, email-verified students registered in your institution").wait_for(timeout=10_000)
             assert page.get_by_text("hidden to protect privacy").count() >= 4
             assert page.get_by_text("SIMULATED").count() == 0
@@ -393,8 +406,11 @@ def main() -> None:
             page.get_by_role("button", name="Create batch").wait_for(timeout=10_000)
             page.get_by_label("Target department").select_option(label="Computer Science (CSE)")
             page.get_by_label("Registered student emails (exact, max 200)").fill(f"extra.unassigned@{domain}\nmissing@other.org")
-            page.get_by_role("button", name="Assign to cohort").click()
+            with page.expect_response(lambda r: "/assignments/by-email" in r.url) as assign_resp:
+                page.get_by_role("button", name="Assign to cohort").click()
+            assert assign_resp.value.status == 200, f"Unexpected /assignments/by-email status {assign_resp.value.status}: {assign_resp.value.text()}"
             page.get_by_text("1 assignment(s) applied.").wait_for(timeout=10_000)
+            page.wait_for_load_state("networkidle")
             _assert_web_storage_empty(page)
 
             page.get_by_role("button", name="Sign out").click()
@@ -417,6 +433,11 @@ def main() -> None:
             context.close()
             browser.close()
             print("STEP C+D E2E BROWSER VERIFICATION PASSED (check counter, cooldown, report, admin aggregates+privacy, staff read-only, 0 storage, 0 early leaks).")
+    except Exception:
+        uvicorn_log_fh.flush()
+        print("=== UVICORN LOG TAIL ON FAILURE ===")
+        print(uvicorn_log_path.read_text(encoding="utf-8", errors="replace")[-4000:])
+        raise
     finally:
         for proc in (frontend_proc, backend_proc):
             if proc.poll() is None:
@@ -425,6 +446,8 @@ def main() -> None:
                     proc.wait(timeout=10)
                 except subprocess.TimeoutExpired:
                     proc.kill()
+        uvicorn_log_fh.close()
+        uvicorn_log_path.unlink(missing_ok=True)
         _cleanup_tenant(settings.migration_database_url, tid)
         ram_after = get_ram_gb()
         print(f"RAM AFTER E2E CLEANUP: {ram_after[0]} GB free / {ram_after[1]} GB total")

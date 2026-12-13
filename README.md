@@ -95,9 +95,10 @@ Set-Service postgresql-x64-18 -StartupType Disabled
 
 ## 4. Running Locally & Current Status
 
-- **Canonical Backend Start Command:**
+- **Canonical Backend Migrate + Start Command:**
   ```powershell
   Set-Location d:\prepaiMVP\backend
+  d:\prepaiMVP\.venv\Scripts\alembic.exe upgrade head
   d:\prepaiMVP\.venv\Scripts\uvicorn.exe app.main:create_app --factory --host 127.0.0.1 --port 8000
   ```
   *(Note: `app.main:app` is also exported as a module-level instance of `create_app()`, so `app.main:app` also starts the same app, while `app.main:create_app --factory` is the canonical factory form.)*

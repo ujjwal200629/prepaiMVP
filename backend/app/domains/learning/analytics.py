@@ -228,7 +228,7 @@ def assign_students_by_exact_emails(
             raise LookupError("Batch not found in tenant.")
 
     raw_domains = conn.execute(
-        text("SELECT public.get_tenant_allowed_domains(:tid)"),
+        text("SELECT public.get_tenant_allowed_domains(CAST(:tid AS uuid))"),
         {"tid": str(tenant_id)},
     ).scalar_one_or_none()
     allowed_set = {
