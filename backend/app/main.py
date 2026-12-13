@@ -5,6 +5,7 @@ from __future__ import annotations
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel
 from sqlalchemy import text
 
 from app.core.config import Settings, get_settings
@@ -26,6 +27,15 @@ from app.domains.consents.router import require_required_consents
 from app.domains.consents.router import router as consents_router
 from app.domains.learning.router import student_router as student_learning_router
 from app.domains.learning.router import university_router as university_learning_router
+
+
+class UniversityOverviewResponse(BaseModel):
+    """Typed aggregate-only university shell response (no per-student data)."""
+
+    simulated: bool
+    tenant_id: str
+    role: str
+    readiness_summary: str
 
 
 def create_app(
@@ -127,19 +137,19 @@ def create_app(
             "dashboard": "PHASE2_ACTIVE",
         }
 
-    @app.get("/api/v1/university/overview")
+    @app.get("/api/v1/university/overview", response_model=UniversityOverviewResponse)
     def university_overview(
         principal: AuthenticatedPrincipal = Depends(
             require_roles("university_staff", "university_admin")
         ),
-    ) -> dict[str, object]:
+    ) -> UniversityOverviewResponse:
         """Minimal RBAC-gated University Portal shell (SIMULATED)."""
-        return {
-            "simulated": True,
-            "tenant_id": str(principal.tenant_id),
-            "role": principal.role,
-            "readiness_summary": "SIMULATED_SHELL",
-        }
+        return UniversityOverviewResponse(
+            simulated=True,
+            tenant_id=str(principal.tenant_id),
+            role=principal.role,
+            readiness_summary="SIMULATED_SHELL",
+        )
 
     @app.get("/api/v1/admin/tenants")
     def admin_tenants(

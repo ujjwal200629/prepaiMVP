@@ -109,6 +109,85 @@ class AssignTaxonomyRequest(BaseModel):
     batch_id: uuid.UUID | None = None
 
 
+class DepartmentResponse(BaseModel):
+    """Controlled tenant department item."""
+
+    id: str
+    code: str
+    name: str
+    is_active: bool
+
+
+class DepartmentsListResponse(BaseModel):
+    departments: list[DepartmentResponse]
+
+
+class BatchResponse(BaseModel):
+    """Controlled tenant batch item."""
+
+    id: str
+    code: str
+    label: str
+    is_active: bool
+
+
+class BatchesListResponse(BaseModel):
+    batches: list[BatchResponse]
+
+
+class TaxonomyAssignmentResponse(BaseModel):
+    """Confirmation of department/batch cohort assignment without echoing per-student identifiers."""
+
+    assigned: bool
+    department_id: str | None = None
+    batch_id: str | None = None
+
+
+class AnalyticsPrivacyPolicy(BaseModel):
+    min_cohort_size: int
+    complementary_suppression: bool
+    per_student_views_enabled: bool
+
+
+class OverallAggregateBucket(BaseModel):
+    key: str
+    total_students: int | None = None
+    completed_students: int | None = None
+    completion_rate_pct: float | None = None
+    suppressed: bool
+    suppression_reason: str | None = None
+    completion_suppressed: bool
+    completion_suppression_reason: str | None = None
+
+
+class DepartmentAggregateBucket(OverallAggregateBucket):
+    department_id: str | None = None
+    code: str
+    name: str
+
+
+class BatchAggregateBucket(OverallAggregateBucket):
+    batch_id: str | None = None
+    code: str
+    label: str
+
+
+class PillarBandDistribution(BaseModel):
+    pillar: str
+    is_provisional: bool
+    band_counts: dict[str, int | None]
+
+
+class UniversityAnalyticsResponse(BaseModel):
+    """Strict group-summaries-only university analytics schema (enforced by contract test)."""
+
+    privacy_policy: AnalyticsPrivacyPolicy
+    overall: OverallAggregateBucket
+    by_department: list[DepartmentAggregateBucket]
+    by_batch: list[BatchAggregateBucket]
+    pillar_distribution: list[PillarBandDistribution]
+
+
 def _err(
     status_code: int,
     code: str,
@@ -451,90 +530,102 @@ def student_report_question_problem(
             raise _err(status.HTTP_422_UNPROCESSABLE_ENTITY, "INVALID_REPORT", str(exc), request) from exc
 
 
-@university_router.post("/departments", status_code=status.HTTP_201_CREATED)
+@university_router.post("/departments", status_code=status.HTTP_201_CREATED, response_model=DepartmentResponse)
 def uni_create_department(
     payload: CreateDepartmentRequest,
     principal: AuthenticatedPrincipal = Depends(require_roles("university_admin")),
     settings: Settings = Depends(get_app_settings),
-) -> dict[str, object]:
+) -> DepartmentResponse:
     engine = get_runtime_engine(settings.database_url)
     with engine.begin() as conn:
-        return create_department(
-            conn,
-            tenant_id=principal.tenant_id,
-            actor_id=principal.user_id,
-            actor_role=principal.role,
-            code=payload.code,
-            name=payload.name,
+        return DepartmentResponse(
+            **create_department(
+                conn,
+                tenant_id=principal.tenant_id,
+                actor_id=principal.user_id,
+                actor_role=principal.role,
+                code=payload.code,
+                name=payload.name,
+            )
         )
 
 
-@university_router.get("/departments")
+@university_router.get("/departments", response_model=DepartmentsListResponse)
 def uni_list_departments(
     principal: AuthenticatedPrincipal = Depends(require_roles("university_admin", "university_staff")),
     settings: Settings = Depends(get_app_settings),
-) -> dict[str, object]:
+) -> DepartmentsListResponse:
     engine = get_runtime_engine(settings.database_url)
     with engine.begin() as conn:
-        return {"departments": list_departments(conn, tenant_id=principal.tenant_id)}
+        return DepartmentsListResponse(
+            departments=[DepartmentResponse(**d) for d in list_departments(conn, tenant_id=principal.tenant_id)]
+        )
 
 
-@university_router.post("/batches", status_code=status.HTTP_201_CREATED)
+@university_router.post("/batches", status_code=status.HTTP_201_CREATED, response_model=BatchResponse)
 def uni_create_batch(
     payload: CreateBatchRequest,
     principal: AuthenticatedPrincipal = Depends(require_roles("university_admin")),
     settings: Settings = Depends(get_app_settings),
-) -> dict[str, object]:
+) -> BatchResponse:
     engine = get_runtime_engine(settings.database_url)
     with engine.begin() as conn:
-        return create_batch(
-            conn,
-            tenant_id=principal.tenant_id,
-            actor_id=principal.user_id,
-            actor_role=principal.role,
-            code=payload.code,
-            label=payload.label,
+        return BatchResponse(
+            **create_batch(
+                conn,
+                tenant_id=principal.tenant_id,
+                actor_id=principal.user_id,
+                actor_role=principal.role,
+                code=payload.code,
+                label=payload.label,
+            )
         )
 
 
-@university_router.get("/batches")
+@university_router.get("/batches", response_model=BatchesListResponse)
 def uni_list_batches(
     principal: AuthenticatedPrincipal = Depends(require_roles("university_admin", "university_staff")),
     settings: Settings = Depends(get_app_settings),
-) -> dict[str, object]:
+) -> BatchesListResponse:
     engine = get_runtime_engine(settings.database_url)
     with engine.begin() as conn:
-        return {"batches": list_batches(conn, tenant_id=principal.tenant_id)}
+        return BatchesListResponse(
+            batches=[BatchResponse(**b) for b in list_batches(conn, tenant_id=principal.tenant_id)]
+        )
 
 
-@university_router.patch("/assignments")
+@university_router.patch("/assignments", response_model=TaxonomyAssignmentResponse)
 def uni_assign_taxonomy(
     payload: AssignTaxonomyRequest,
     request: Request,
     principal: AuthenticatedPrincipal = Depends(require_roles("university_admin")),
     settings: Settings = Depends(get_app_settings),
-) -> dict[str, object]:
+) -> TaxonomyAssignmentResponse:
     engine = get_runtime_engine(settings.database_url)
     with engine.begin() as conn:
         try:
-            return assign_student_taxonomy(
-                conn,
-                tenant_id=principal.tenant_id,
-                actor_id=principal.user_id,
-                actor_role=principal.role,
-                student_user_id=payload.student_user_id,
-                department_id=payload.department_id,
-                batch_id=payload.batch_id,
+            return TaxonomyAssignmentResponse(
+                **assign_student_taxonomy(
+                    conn,
+                    tenant_id=principal.tenant_id,
+                    actor_id=principal.user_id,
+                    actor_role=principal.role,
+                    student_user_id=payload.student_user_id,
+                    department_id=payload.department_id,
+                    batch_id=payload.batch_id,
+                )
             )
         except LookupError as exc:
             raise _err(status.HTTP_404_NOT_FOUND, "STUDENT_NOT_FOUND", str(exc), request) from exc
 
 
-@university_router.get("/analytics")
+@university_router.get("/analytics", response_model=UniversityAnalyticsResponse)
 def uni_aggregate_analytics(
     principal: AuthenticatedPrincipal = Depends(require_roles("university_admin", "university_staff")),
     settings: Settings = Depends(get_app_settings),
-) -> dict[str, object]:
+) -> UniversityAnalyticsResponse:
     engine = get_runtime_engine(settings.database_url)
     with engine.begin() as conn:
-        return get_university_aggregate_analytics(conn, tenant_id=principal.tenant_id)
+        return UniversityAnalyticsResponse(
+            **get_university_aggregate_analytics(conn, tenant_id=principal.tenant_id)
+        )

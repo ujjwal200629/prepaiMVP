@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import uuid
 from datetime import date
 from pathlib import Path
@@ -119,8 +120,17 @@ def approve_catalog_items(
     return approved_records
 
 
+def sanitize_untrusted_report_text(raw: str) -> str:
+    """Normalize untrusted student report text into inert single-line plain text (idempotent, never HTML)."""
+    # Strip control characters and collapse whitespace/newlines into single spaces
+    collapsed = re.sub(r"[\x00-\x1f\x7f]+", " ", str(raw or "")).strip()
+    collapsed = re.sub(r"\s+", " ", collapsed)
+    # Idempotently neutralize HTML tags (< / >) and backticks so Markdown/HTML renderers treat it strictly as plain text
+    return collapsed.replace("<", "&lt;").replace(">", "&gt;").replace("`", "'")
+
+
 def load_question_problem_reports_by_slug(migrator_engine: Engine) -> dict[str, list[dict[str, str]]]:
-    """Load reported question issues grouped by question slug via prepai_migrator under per-tenant RLS context."""
+    """Load anonymized reported question issues grouped by question slug via prepai_migrator under per-tenant RLS."""
     by_slug: dict[str, list[dict[str, str]]] = {}
     with migrator_engine.begin() as conn:
         tenant_ids = [
@@ -132,7 +142,7 @@ def load_question_problem_reports_by_slug(migrator_engine: Engine) -> dict[str, 
             rows = conn.execute(
                 text(
                     """
-                    SELECT q.slug, r.reason_code, r.short_note, r.status, r.created_at
+                    SELECT q.slug, r.question_id, r.reason_code, r.short_note, r.created_at
                     FROM question_problem_reports r
                     JOIN questions q ON q.id = r.question_id
                     ORDER BY r.created_at DESC
@@ -142,9 +152,9 @@ def load_question_problem_reports_by_slug(migrator_engine: Engine) -> dict[str, 
             for row in rows:
                 by_slug.setdefault(str(row["slug"]), []).append(
                     {
+                        "question_id": str(row["question_id"]),
                         "reason_code": str(row["reason_code"]),
-                        "short_note": str(row["short_note"]),
-                        "status": str(row["status"]),
+                        "short_note": sanitize_untrusted_report_text(str(row["short_note"])),
                         "created_at": row["created_at"].isoformat(),
                     }
                 )
@@ -212,8 +222,11 @@ def export_content_review_pack(
         if reports_for_q:
             report_lines.append("- **Student Problem Reports:**")
             for rep in reports_for_q:
-                note_part = f" — `{rep['short_note']}`" if rep["short_note"] else ""
-                report_lines.append(f"  - `{rep['reason_code']}` ({rep['status']}, {rep['created_at'][:10]}){note_part}")
+                safe_note = sanitize_untrusted_report_text(rep.get("short_note", ""))
+                note_part = f" | note: {safe_note}" if safe_note else ""
+                report_lines.append(
+                    f"  - question `{rep['question_id']}` | `{rep['reason_code']}` | `{rep['created_at']}`{note_part}"
+                )
         lines.extend(
             [
                 f"### 2.{idx} `{q['slug']}` (Pillar: `{q['pillar']}` | Difficulty: `{q['difficulty']}` | Status: `{q['status']}`)",

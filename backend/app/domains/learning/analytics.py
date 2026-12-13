@@ -169,7 +169,7 @@ def assign_student_taxonomy(
         },
     )
     return {
-        "student_user_id": str(row["user_id"]),
+        "assigned": True,
         "department_id": str(row["department_id"]) if row["department_id"] else None,
         "batch_id": str(row["batch_id"]) if row["batch_id"] else None,
     }

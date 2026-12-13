@@ -32,6 +32,9 @@ interface CooldownInfo {
   nextAllowedDate: string | null;
 }
 
+const SAVE_RETRY_BACKOFF_MS = [150, 400, 900] as const;
+type SaveStatus = "idle" | "saving" | "saved" | "retrying" | "failed";
+
 export default function StudentDiagnosticPage() {
   const { status } = useAuth();
   const router = useRouter();
@@ -40,7 +43,7 @@ export default function StudentDiagnosticPage() {
 
   const [loading, setLoading] = useState(true);
   const [starting, setStarting] = useState(false);
-  const [saving, setSaving] = useState(false);
+  const [saveStatus, setSaveStatus] = useState<SaveStatus>("idle");
   const [saveMessage, setSaveMessage] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
@@ -52,6 +55,27 @@ export default function StudentDiagnosticPage() {
   const [cooldown, setCooldown] = useState<CooldownInfo | null>(null);
 
   const submitLockRef = useRef(false);
+  const latestAnswersRef = useRef<Record<string, string>>({});
+  const latestIdxRef = useRef<number>(0);
+  const saveEpochRef = useRef<number>(0);
+  const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const inFlightSaveRef = useRef<Promise<void> | null>(null);
+
+  function clearRetryTimer() {
+    if (retryTimerRef.current !== null) {
+      clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = null;
+    }
+  }
+
+  useEffect(() => {
+    return () => {
+      if (retryTimerRef.current !== null) {
+        clearTimeout(retryTimerRef.current);
+        retryTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const loadInitialState = useCallback(async () => {
     setLoading(true);
@@ -66,9 +90,13 @@ export default function StudentDiagnosticPage() {
         const resumed = await startOrResumeDiagnostic();
         const maxIdx = Math.max(0, resumed.questions.length - 1);
         const clampedIdx = Math.min(Math.max(0, resumed.current_question_index ?? 0), maxIdx);
+        const initialAnswers = { ...(resumed.draft_answers || {}) };
+        latestAnswersRef.current = initialAnswers;
+        latestIdxRef.current = clampedIdx;
         setAttempt(resumed);
-        setAnswers({ ...(resumed.draft_answers || {}) });
+        setAnswers(initialAnswers);
         setCurrentIdx(clampedIdx);
+        setSaveStatus("saved");
         setSaveMessage("Resumed saved progress from server.");
       }
     } catch (err) {
@@ -97,9 +125,13 @@ export default function StudentDiagnosticPage() {
       const started = await startOrResumeDiagnostic();
       const maxIdx = Math.max(0, started.questions.length - 1);
       const clampedIdx = Math.min(Math.max(0, started.current_question_index ?? 0), maxIdx);
+      const initialAnswers = { ...(started.draft_answers || {}) };
+      latestAnswersRef.current = initialAnswers;
+      latestIdxRef.current = clampedIdx;
       setAttempt(started);
-      setAnswers({ ...(started.draft_answers || {}) });
+      setAnswers(initialAnswers);
       setCurrentIdx(clampedIdx);
+      setSaveStatus("saved");
       setSaveMessage(started.resumed ? "Resumed saved progress from server." : "Attempt started and saved.");
     } catch (err) {
       if (isConsentRequiredError(err)) {
@@ -120,39 +152,70 @@ export default function StudentDiagnosticPage() {
     }
   }
 
-  async function persistProgress(nextAnswers: Record<string, string>, nextIdx: number) {
-    if (!attempt) return;
-    setSaving(true);
-    setError("");
-    try {
-      await saveDiagnosticProgress(attempt.attempt_id, {
-        answers: nextAnswers,
-        current_question_index: nextIdx,
-      });
-      setSaveMessage("Saved to server.");
-    } catch (err) {
-      if (isConsentRequiredError(err)) {
-        router.replace("/student/consent");
-        return;
-      }
-      setError(err instanceof ApiError ? err.message : "Could not save progress to server.");
-    } finally {
-      setSaving(false);
+  function persistProgress(attemptId: string, retryCount = 0, expectedEpoch?: number) {
+    if (submitLockRef.current) return;
+    clearRetryTimer();
+    const epoch = expectedEpoch ?? ++saveEpochRef.current;
+    setSaveStatus(retryCount > 0 ? "retrying" : "saving");
+    if (retryCount === 0) {
+      setError("");
     }
+
+    let requestPromise!: Promise<void>;
+    requestPromise = (async () => {
+      try {
+        await saveDiagnosticProgress(attemptId, {
+          answers: { ...latestAnswersRef.current },
+          current_question_index: latestIdxRef.current,
+        });
+        if (submitLockRef.current || epoch !== saveEpochRef.current) return;
+        setSaveStatus("saved");
+        setSaveMessage("Saved to server.");
+      } catch (err) {
+        if (isConsentRequiredError(err)) {
+          routerRef.current.replace("/student/consent");
+          return;
+        }
+        if (submitLockRef.current || epoch !== saveEpochRef.current) return;
+        if (retryCount < SAVE_RETRY_BACKOFF_MS.length) {
+          const delayMs = SAVE_RETRY_BACKOFF_MS[retryCount];
+          setSaveStatus("retrying");
+          setSaveMessage("Not saved, retrying automatically...");
+          retryTimerRef.current = setTimeout(() => {
+            retryTimerRef.current = null;
+            if (!submitLockRef.current && epoch === saveEpochRef.current) {
+              persistProgress(attemptId, retryCount + 1, epoch);
+            }
+          }, delayMs);
+          return;
+        }
+        setSaveStatus("failed");
+        setSaveMessage("Not saved — click Retry save (answers will still be sent on submit).");
+      } finally {
+        if (inFlightSaveRef.current === requestPromise) {
+          inFlightSaveRef.current = null;
+        }
+      }
+    })();
+
+    inFlightSaveRef.current = requestPromise;
   }
 
   function handleSelectOption(questionId: string, optionKey: string) {
-    const updated = { ...answers, [questionId]: optionKey };
+    if (!attempt) return;
+    const updated = { ...latestAnswersRef.current, [questionId]: optionKey };
+    latestAnswersRef.current = updated;
     setAnswers(updated);
-    void persistProgress(updated, currentIdx);
+    persistProgress(attempt.attempt_id, 0);
   }
 
   function handleNavigateQuestion(nextIdx: number) {
     if (!attempt) return;
     const maxIdx = Math.max(0, attempt.questions.length - 1);
     const bounded = Math.min(Math.max(0, nextIdx), maxIdx);
+    latestIdxRef.current = bounded;
     setCurrentIdx(bounded);
-    void persistProgress(answers, bounded);
+    persistProgress(attempt.attempt_id, 0);
   }
 
   async function handleSubmitDiagnostic() {
@@ -160,12 +223,24 @@ export default function StudentDiagnosticPage() {
     submitLockRef.current = true;
     setSubmitting(true);
     setError("");
+    clearRetryTimer();
+    saveEpochRef.current += 1;
+
     try {
-      const result = await submitDiagnosticAttempt(attempt.attempt_id, answers);
-      router.push(`/student/diagnostic/results/${encodeURIComponent(result.attempt_id)}`);
+      // Wait for any active PATCH /save to settle before posting final submit,
+      // and send the full latestAnswersRef map so no answer is lost even if a prior save failed.
+      if (inFlightSaveRef.current) {
+        try {
+          await inFlightSaveRef.current;
+        } catch {
+          // Proceed with complete local answers snapshot even if prior PATCH failed
+        }
+      }
+      const result = await submitDiagnosticAttempt(attempt.attempt_id, { ...latestAnswersRef.current });
+      routerRef.current.push(`/student/diagnostic/results/${encodeURIComponent(result.attempt_id)}`);
     } catch (err) {
       if (isConsentRequiredError(err)) {
-        router.replace("/student/consent");
+        routerRef.current.replace("/student/consent");
         return;
       }
       setError(err instanceof ApiError ? err.message : "Could not submit diagnostic.");
@@ -294,7 +369,33 @@ export default function StudentDiagnosticPage() {
                   </p>
                   <p className="text-[11px] text-slate-600">
                     {answeredCount} of {totalQuestions} answered · Untimed ·{" "}
-                    <span>{saving ? "Saving..." : saveMessage || "Saved to server."}</span>
+                    <span
+                      role={saveStatus === "retrying" || saveStatus === "failed" ? "status" : undefined}
+                      className={
+                        saveStatus === "retrying"
+                          ? "font-semibold text-amber-800"
+                          : saveStatus === "failed"
+                            ? "font-semibold text-red-700"
+                            : undefined
+                      }
+                    >
+                      {saveStatus === "saving"
+                        ? "Saving..."
+                        : saveStatus === "retrying"
+                          ? "Not saved, retrying automatically..."
+                          : saveStatus === "failed"
+                            ? saveMessage
+                            : saveMessage || "Saved to server."}
+                    </span>
+                    {saveStatus === "failed" && attempt && (
+                      <button
+                        type="button"
+                        onClick={() => persistProgress(attempt.attempt_id, 0)}
+                        className="ml-2 font-semibold text-blue-700 underline hover:text-blue-800"
+                      >
+                        Retry save
+                      </button>
+                    )}
                   </p>
                 </div>
                 <span className="rounded bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-800">

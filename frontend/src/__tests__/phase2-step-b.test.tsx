@@ -513,4 +513,225 @@ describe("Phase 2 Step B: Diagnostic Runner, Resume, Results & Problem Reports",
     expect(screen.getByText(/TRIM cleans leading, trailing, and repeated spaces/i)).toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: /Report a problem with this question/i })).toHaveLength(2);
   });
+
+  it("shows 'not saved, retrying' and retries with backoff when autosave fails, then recovers without losing the answer", async () => {
+    const questions = makeQuestions();
+    let saveAttempts = 0;
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation(async (url: RequestInfo | URL, init?: RequestInit) => {
+        const t = String(url);
+        if (t.endsWith("/api/v1/auth/csrf")) return new Response(JSON.stringify({ csrf_token: "c.sig" }), { status: 200 });
+        if (t.endsWith("/api/v1/auth/refresh")) return new Response(JSON.stringify({ access_token: "tok", token_type: "bearer", expires_in: 900 }), { status: 200 });
+        if (t.endsWith("/api/v1/auth/me")) {
+          return new Response(JSON.stringify({ user_id: "u1", tenant_id: "t1", role: "student", email: "s@alpha.edu.in", full_name: "Stu" }), { status: 200 });
+        }
+        if (t.endsWith("/api/v1/student/dashboard")) return new Response(JSON.stringify({ simulated: false }), { status: 200 });
+        if (t.endsWith("/api/v1/student/diagnostic/history")) {
+          return new Response(JSON.stringify({ attempts: [{ attempt_id: "att-1", status: "in_progress" }] }), { status: 200 });
+        }
+        if (t.endsWith("/api/v1/student/diagnostic/start") && init?.method === "POST") {
+          return new Response(
+            JSON.stringify({
+              attempt_id: "att-1",
+              status: "in_progress",
+              track: "data_analyst",
+              resumed: true,
+              draft_content_banner: true,
+              started_at: "2026-12-12T14:00:00Z",
+              last_saved_at: "2026-12-12T14:00:00Z",
+              current_question_index: 0,
+              draft_answers: {},
+              questions,
+            }),
+            { status: 200 },
+          );
+        }
+        if (t.endsWith("/api/v1/student/diagnostic/att-1/save") && init?.method === "PATCH") {
+          saveAttempts += 1;
+          const parsed = JSON.parse(String(init.body)) as { answers: Record<string, string>; current_question_index?: number };
+          if (saveAttempts === 1) {
+            return new Response(
+              JSON.stringify({ error: { code: "TEMP_SAVE_ERROR", message: "Temporary database hiccup" } }),
+              { status: 503 },
+            );
+          }
+          return new Response(
+            JSON.stringify({
+              attempt_id: "att-1",
+              status: "in_progress",
+              current_question_index: parsed.current_question_index ?? 0,
+              draft_answers: parsed.answers,
+              last_saved_at: "2026-12-12T14:01:00Z",
+            }),
+            { status: 200 },
+          );
+        }
+        throw new Error(`Unexpected ${t}`);
+      }),
+    );
+
+    render(wrapWithAuth(<StudentDiagnosticPage />));
+    const radioWhere = await screen.findByRole("radio", { name: /WHERE/i });
+    fireEvent.click(radioWhere);
+
+    // Must preserve choice and show explicit retry warning before succeeding on backoff retry
+    expect(radioWhere).toBeChecked();
+    expect(await screen.findByText(/Not saved, retrying/i)).toBeInTheDocument();
+
+    // Retry fires automatically and recovers cleanly
+    await waitFor(() => expect(saveAttempts).toBe(2), { timeout: 2500 });
+    expect(await screen.findByText(/Saved to server\./i)).toBeInTheDocument();
+    expect(radioWhere).toBeChecked();
+  });
+
+  it("waits for an in-flight save and sends full accumulated answers on submit without losing last selection", async () => {
+    const questions = makeQuestions();
+    const callOrder: string[] = [];
+    let submittedBody: { answers: Record<string, string> } | null = null;
+    let resolveDeferredSave!: (res: Response) => void;
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation((url: RequestInfo | URL, init?: RequestInit) => {
+        const t = String(url);
+        if (t.endsWith("/api/v1/auth/csrf")) return Promise.resolve(new Response(JSON.stringify({ csrf_token: "c.sig" }), { status: 200 }));
+        if (t.endsWith("/api/v1/auth/refresh")) return Promise.resolve(new Response(JSON.stringify({ access_token: "tok", token_type: "bearer", expires_in: 900 }), { status: 200 }));
+        if (t.endsWith("/api/v1/auth/me")) {
+          return Promise.resolve(new Response(JSON.stringify({ user_id: "u1", tenant_id: "t1", role: "student", email: "s@alpha.edu.in", full_name: "Stu" }), { status: 200 }));
+        }
+        if (t.endsWith("/api/v1/student/dashboard")) return Promise.resolve(new Response(JSON.stringify({ simulated: false }), { status: 200 }));
+        if (t.endsWith("/api/v1/student/diagnostic/history")) {
+          return Promise.resolve(
+            new Response(JSON.stringify({ attempts: [{ attempt_id: "att-1", status: "in_progress" }] }), { status: 200 }),
+          );
+        }
+        if (t.endsWith("/api/v1/student/diagnostic/start") && init?.method === "POST") {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                attempt_id: "att-1",
+                status: "in_progress",
+                track: "data_analyst",
+                resumed: true,
+                draft_content_banner: true,
+                started_at: "2026-12-12T14:00:00Z",
+                last_saved_at: "2026-12-12T14:00:00Z",
+                current_question_index: 1,
+                draft_answers: { "q-1": "A" },
+                questions,
+              }),
+              { status: 200 },
+            ),
+          );
+        }
+        if (t.endsWith("/api/v1/student/diagnostic/att-1/save") && init?.method === "PATCH") {
+          callOrder.push("save:start");
+          return new Promise<Response>((resolve) => {
+            resolveDeferredSave = (resp: Response) => {
+              callOrder.push("save:finish");
+              resolve(resp);
+            };
+          });
+        }
+        if (t.endsWith("/api/v1/student/diagnostic/att-1/submit") && init?.method === "POST") {
+          callOrder.push("submit");
+          submittedBody = JSON.parse(String(init.body)) as { answers: Record<string, string> };
+          return Promise.resolve(new Response(JSON.stringify(makeSubmittedPayload("att-1")), { status: 200 }));
+        }
+        return Promise.reject(new Error(`Unexpected ${t}`));
+      }),
+    );
+
+    render(wrapWithAuth(<StudentDiagnosticPage />));
+    // Starts at Q2 (resumed with q-1=A); click Q2 answer triggering slow deferred PATCH, then immediately click Submit!
+    const trimRadio = await screen.findByRole("radio", { name: /Leading, trailing, and extra interior spaces/i });
+    fireEvent.click(trimRadio);
+    await waitFor(() => expect(callOrder).toEqual(["save:start"]));
+
+    fireEvent.click(screen.getByRole("button", { name: /Submit baseline diagnostic/i }));
+    // Submit MUST NOT run before in-flight save resolves!
+    expect(callOrder).toEqual(["save:start"]);
+
+    resolveDeferredSave(
+      new Response(
+        JSON.stringify({
+          attempt_id: "att-1",
+          status: "in_progress",
+          current_question_index: 1,
+          draft_answers: { "q-1": "A", "q-2": "A" },
+          last_saved_at: "2026-12-12T14:02:00Z",
+        }),
+        { status: 200 },
+      ),
+    );
+
+    await waitFor(() => expect(pushMock).toHaveBeenCalledWith("/student/diagnostic/results/att-1"));
+    expect(callOrder).toEqual(["save:start", "save:finish", "submit"]);
+    expect(submittedBody).toEqual({ answers: { "q-1": "A", "q-2": "A" } });
+  });
+
+  it("renders untrusted question problem report notes strictly as plain text (never injects HTML nodes)", async () => {
+    const questions = makeQuestions();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation(async (url: RequestInfo | URL, init?: RequestInit) => {
+        const t = String(url);
+        if (t.endsWith("/api/v1/auth/csrf")) return new Response(JSON.stringify({ csrf_token: "c.sig" }), { status: 200 });
+        if (t.endsWith("/api/v1/auth/refresh")) return new Response(JSON.stringify({ access_token: "tok", token_type: "bearer", expires_in: 900 }), { status: 200 });
+        if (t.endsWith("/api/v1/auth/me")) {
+          return new Response(JSON.stringify({ user_id: "u1", tenant_id: "t1", role: "student", email: "s@alpha.edu.in", full_name: "Stu" }), { status: 200 });
+        }
+        if (t.endsWith("/api/v1/student/dashboard")) return new Response(JSON.stringify({ simulated: false }), { status: 200 });
+        if (t.endsWith("/api/v1/student/diagnostic/history")) {
+          return new Response(JSON.stringify({ attempts: [{ attempt_id: "att-1", status: "in_progress" }] }), { status: 200 });
+        }
+        if (t.endsWith("/api/v1/student/diagnostic/start") && init?.method === "POST") {
+          return new Response(
+            JSON.stringify({
+              attempt_id: "att-1",
+              status: "in_progress",
+              track: "data_analyst",
+              resumed: true,
+              draft_content_banner: true,
+              started_at: "2026-12-12T14:00:00Z",
+              last_saved_at: "2026-12-12T14:00:00Z",
+              current_question_index: 0,
+              draft_answers: {},
+              questions,
+            }),
+            { status: 200 },
+          );
+        }
+        if (t.endsWith("/api/v1/student/questions/q-1/report-problem") && init?.method === "POST") {
+          const parsed = JSON.parse(String(init.body)) as { short_note: string };
+          return new Response(
+            JSON.stringify({
+              report_id: "rep-xss",
+              question_id: "q-1",
+              attempt_id: "att-1",
+              reason_code: "other",
+              short_note: parsed.short_note,
+              status: "open",
+              already_reported: false,
+              created_at: "2026-12-12T14:02:00Z",
+            }),
+            { status: 200 },
+          );
+        }
+        throw new Error(`Unexpected ${t}`);
+      }),
+    );
+
+    const { container } = render(wrapWithAuth(<StudentDiagnosticPage />));
+    fireEvent.click(await screen.findByRole("button", { name: /Report a problem with this question/i }));
+    const noteBox = await screen.findByLabelText(/Short note \(optional, max 280 chars\)/i);
+    fireEvent.change(noteBox, { target: { value: "<script>alert(1)</script><img src=x onerror=alert(1)>" } });
+    fireEvent.click(screen.getByRole("button", { name: /Submit problem report/i }));
+
+    expect(await screen.findByText(/Thanks — problem report logged for reviewer check\./i)).toBeInTheDocument();
+    expect(container.querySelector("script")).toBeNull();
+    expect(container.querySelector("img")).toBeNull();
+  });
 });

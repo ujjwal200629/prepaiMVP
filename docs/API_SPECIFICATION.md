@@ -65,8 +65,8 @@
 | `POST /api/v1/student/skills/{skill_id}/complete-learning` | `student` | Promotes skill to Stage 2 (`learning_completed`, `stage2_method='check_passed'`) using `check_item_id` from `skill_check_items` (rejects diagnostic questions with `400 INVALID_LEARNING_CHECK`; enforces `3`-attempt limit + `15m` retry cooldown via HTTP `409`) |
 | `POST/GET /api/v1/university/departments` | `university_admin` (write) / `university_*` (read) | Admin-controlled department list inside tenant |
 | `POST/GET /api/v1/university/batches` | `university_admin` (write) / `university_*` (read) | Admin-controlled batch list inside tenant |
-| `PATCH /api/v1/university/assignments` | `university_admin` | Assigns verified student to controlled `department_id` / `batch_id` (audit-logged) |
-| `GET /api/v1/university/analytics` | `university_admin`, `university_staff` | Aggregate-only cohort analytics (`n < 5` suppression + complementary differencing suppression; **zero per-student endpoints**) |
+| `PATCH /api/v1/university/assignments` | `university_admin` | Assigns verified student to controlled `department_id` / `batch_id` (audit-logged; returns `{assigned, department_id, batch_id}` without echoing student IDs) |
+| `GET /api/v1/university/analytics` | `university_admin`, `university_staff` | Aggregate-only cohort analytics (`n < 5` suppression + complementary differencing suppression; **all `/api/v1/university/*` OpenAPI response schemas strictly exclude per-student fields**) |
 
 ### Phase 2B (Deferred): Notes, Grounded Mentor, Outbox & Content Flags
 | Method & Path | Role | Purpose |
