@@ -23,6 +23,7 @@ import {
 const PILLAR_LABELS: Record<string, string> = {
   sql: "SQL",
   spreadsheets: "Spreadsheets",
+  python_basics: "Python basics",
   python_pandas: "Python & pandas",
   bi_storytelling: "BI & Storytelling",
 };

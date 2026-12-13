@@ -2,7 +2,11 @@
 
 import { FormEvent, useRef, useState } from "react";
 import { ApiError } from "@/lib/auth-client";
-import { type QuestionReportReason, reportQuestionProblem } from "@/lib/learning-client";
+import {
+  type QuestionReportReason,
+  reportCheckItemProblem,
+  reportQuestionProblem,
+} from "@/lib/learning-client";
 
 const REASON_OPTIONS: ReadonlyArray<{ value: QuestionReportReason; label: string }> = [
   { value: "unclear_prompt", label: "Prompt or wording is unclear" },
@@ -15,9 +19,11 @@ const REASON_OPTIONS: ReadonlyArray<{ value: QuestionReportReason; label: string
 export function QuestionReportBox({
   questionId,
   attemptId,
+  targetType = "question",
 }: {
   questionId: string;
   attemptId?: string | null;
+  targetType?: "question" | "check_item";
 }) {
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState<QuestionReportReason>("unclear_prompt");
@@ -27,8 +33,8 @@ export function QuestionReportBox({
   const [error, setError] = useState("");
   const submitLockRef = useRef(false);
 
-  const selectId = `report-reason-${questionId}`;
-  const noteId = `report-note-${questionId}`;
+  const selectId = `report-reason-${targetType}-${questionId}`;
+  const noteId = `report-note-${targetType}-${questionId}`;
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -42,11 +48,18 @@ export function QuestionReportBox({
     setSubmitting(true);
     setError("");
     try {
-      await reportQuestionProblem(questionId, {
-        attempt_id: attemptId ?? null,
-        reason_code: reason,
-        short_note: shortNote.trim(),
-      });
+      if (targetType === "check_item") {
+        await reportCheckItemProblem(questionId, {
+          reason_code: reason,
+          short_note: shortNote.trim(),
+        });
+      } else {
+        await reportQuestionProblem(questionId, {
+          attempt_id: attemptId ?? null,
+          reason_code: reason,
+          short_note: shortNote.trim(),
+        });
+      }
       setSubmitted(true);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Could not submit problem report.");

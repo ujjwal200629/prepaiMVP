@@ -20,10 +20,22 @@
 | **RBAC, CSRF & Rate-Limit Security Tests** | Student blocked from `/university/*` and `/admin/*`; refresh token reuse revokes family; CSRF/Origin enforced; login rate limits & OTP lockout work | **Phase 1** |
 | **Migration Tests** | Alembic `upgrade head` -> `downgrade` -> `upgrade head` succeeds cleanly on empty DB under `prepai_migrator` | **Phase 1 (Slice 1.1)** |
 | **Deterministic Planner & Evidence Tests** | Fixed student states produce reproducible 25-min daily plans; Stage 1/2 cannot auto-promote to Stage 3/4 | **Phase 2** |
+| **Small-Cohort Privacy Property Tests** | Randomized 150-trial cohort partitioning proves `<5` totals and completions cannot be isolated by subtraction; runs with fixed seed (`20261212`) in normal suite plus one random-seed verification (`PREPAI_COHORT_PROP_SEED=random`) on full verification | **Phase 2** |
 | **Mentor Grounding Tests** | Mentor responses include record citations and reject prompt-injected instructions | **Phase 2** |
 | **SQL Sandbox Escape & Grader Tests** | Known correct/wrong SQL grading accuracy; timeouts kill slow queries (`SELECT` recursive/cartesian); DDL/file/network blocked | **Phase 3** |
 | **Consent & Retention Tests** | Voice consent enforcement; expired OTP/audio retention purge deletes raw files | **Phase 4** |
 | **Opportunity Verification & Expiry Tests** | Unverified listings hidden; expired deadlines auto-archived; eligibility gap math exact | **Phase 5** |
+
+> **Full-Suite Test Commands (Deterministic Fixed Seed + Extra Random-Seed Cohort Verification):**
+> ```powershell
+> Set-Location d:\prepaiMVP\backend
+> # 1. Normal full suite (uses deterministic cohort property seed PREPAI_COHORT_PROP_SEED=20261212)
+> d:\prepaiMVP\.venv\Scripts\pytest.exe -v
+> # 2. Extra random-seed verification run for cohort privacy property test
+> $env:PREPAI_COHORT_PROP_SEED = "random"
+> d:\prepaiMVP\.venv\Scripts\pytest.exe tests\test_phase2_pre_step_a_properties_and_mark_done.py -k property -v
+> Remove-Item Env:PREPAI_COHORT_PROP_SEED -ErrorAction SilentlyContinue
+> ```
 
 > **Low-RAM Execution Discipline (~7.42 GB usable RAM):** Never run `next dev`, PostgreSQL, Ollama, and heavy Playwright/Vitest/pytest suites simultaneously. Run backend `pytest`, frontend `Vitest`, `next build`, and standalone `Playwright` E2E (`PLAYWRIGHT_BROWSERS_PATH=D:\caches\ms-playwright`) sequentially, stopping background servers afterward.
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import uuid
 from collections import defaultdict, deque
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 from sqlalchemy import Connection, text
@@ -249,6 +249,25 @@ def compute_student_roadmap_and_gaps(
             }
         )
 
+    chk_rows = conn.execute(
+        text(
+            """
+            SELECT skill_id, passed, attempted_at
+            FROM skill_check_attempts
+            WHERE student_id = :uid
+            ORDER BY attempted_at DESC
+            """
+        ),
+        {"uid": str(student_id)},
+    ).mappings().all()
+    chk_by_skill: dict[uuid.UUID, list[Any]] = defaultdict(list)
+    for cr in chk_rows:
+        chk_by_skill[cr["skill_id"]].append(cr)
+
+    max_attempts = int(settings.learning_check_max_attempts)
+    cooldown_delta = timedelta(minutes=int(settings.learning_check_retry_cooldown_minutes))
+    now_utc = datetime.now(timezone.utc)
+
     order, prereqs_of, unlock_counts = _topological_order(skill_rows, prereq_rows)
     skill_by_id = {r["id"]: r for r in skill_rows}
     topo_rank_map = {sid: idx for idx, sid in enumerate(order)}
@@ -283,6 +302,32 @@ def compute_student_roadmap_and_gaps(
             if strength == "must_have" and stage_num_by_id.get(pid, 0) < 2
         )
 
+        # Compute per-skill Stage 2 check attempt & cooldown status
+        s_chks = chk_by_skill.get(sid, [])
+        consec_fails = 0
+        for row in s_chks:
+            if row["passed"]:
+                break
+            consec_fails += 1
+        in_cooldown = False
+        cooldown_next_iso: str | None = None
+        cooldown_retry_secs = 0
+        if consec_fails > 0 and consec_fails % max_attempts == 0:
+            next_at = s_chks[0]["attempted_at"] + cooldown_delta
+            if next_at > now_utc:
+                in_cooldown = True
+                cooldown_next_iso = next_at.isoformat()
+                cooldown_retry_secs = max(1, int((next_at - now_utc).total_seconds()))
+        used_in_batch = max_attempts if in_cooldown else (consec_fails % max_attempts)
+        check_status = {
+            "attempts_used": used_in_batch,
+            "max_attempts": max_attempts,
+            "attempts_remaining": max(0, max_attempts - used_in_batch),
+            "in_cooldown": in_cooldown,
+            "next_allowed_at": cooldown_next_iso,
+            "retry_after_seconds": cooldown_retry_secs,
+        }
+
         skill_payload = {
             "skill_id": str(sid),
             "slug": s["slug"],
@@ -300,8 +345,12 @@ def compute_student_roadmap_and_gaps(
             "diagnostic_estimate": diag_estimate,
             "pillar_provisional": p_info,
             "prerequisite_slugs": [skill_by_id[pid]["slug"] for pid, _ in prereq_list if pid in skill_by_id],
+            "prerequisite_names": [skill_by_id[pid]["name"] for pid, _ in prereq_list if pid in skill_by_id],
             "unmet_must_have_prereqs": unmet_must_have,
             "downstream_unlocks": unlock_counts.get(sid, 0),
+            "topo_rank": topo_rank_map[sid],
+            "is_next_up": stage_num < 2 and unmet_must_have == 0,
+            "check_status": check_status,
             "resources": res_by_skill.get(sid, []),
         }
         serialized_skills.append(skill_payload)

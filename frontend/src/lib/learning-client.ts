@@ -264,3 +264,158 @@ export async function reportQuestionProblem(
   if (!res.ok) throw await parseApiError(res);
   return (await res.json()) as QuestionProblemReportResponse;
 }
+
+export interface SkillResource {
+  resource_id: string;
+  slug: string;
+  title: string;
+  url: string;
+  source_type: string;
+  duration_mins: number;
+  difficulty: number;
+  metadata_note: string | null;
+  status: string;
+}
+
+export interface SkillCheckStatus {
+  attempts_used: number;
+  max_attempts: number;
+  attempts_remaining: number;
+  in_cooldown: boolean;
+  next_allowed_at: string | null;
+  retry_after_seconds: number;
+}
+
+export interface RoadmapDiagnosticEstimate {
+  signal: string;
+  score_pct: number | null;
+  scope: string | null;
+  is_provisional: boolean;
+}
+
+export interface RoadmapSkill {
+  skill_id: string;
+  slug: string;
+  name: string;
+  pillar: string;
+  difficulty: number;
+  is_core: boolean;
+  estimated_mins: number;
+  status: string;
+  stage: number;
+  stage_code: string | null;
+  stage_label: string;
+  stage2_method: string | null;
+  confidence: number | null;
+  diagnostic_estimate: RoadmapDiagnosticEstimate | null;
+  pillar_provisional: {
+    pillar: string;
+    items_tested: number;
+    items_correct: number;
+    score_pct: number;
+    provisional_band: string;
+    is_provisional: boolean;
+    recorded_at: string;
+  } | null;
+  prerequisite_slugs: string[];
+  prerequisite_names: string[];
+  unmet_must_have_prereqs: number;
+  downstream_unlocks: number;
+  topo_rank: number;
+  is_next_up: boolean;
+  check_status: SkillCheckStatus;
+  resources: SkillResource[];
+}
+
+export interface RoadmapResponse {
+  track: string;
+  draft_content_banner: boolean;
+  pillar_diagnostics: Array<{
+    pillar: string;
+    items_tested: number;
+    items_correct: number;
+    score_pct: number;
+    provisional_band: string;
+    is_provisional: boolean;
+    recorded_at: string;
+  }>;
+  skills: RoadmapSkill[];
+  gaps: RoadmapSkill[];
+}
+
+export interface CheckItemQuestion {
+  check_item_id: string;
+  slug: string;
+  difficulty: number;
+  status: string;
+  prompt: string;
+  options: DiagnosticOption[];
+}
+
+export interface FetchCheckItemResponse {
+  skill_id: string;
+  draft_content_banner: boolean;
+  attempts_used: number;
+  max_attempts: number;
+  attempts_remaining: number;
+  check_item: CheckItemQuestion;
+}
+
+export interface CompleteCheckResponse {
+  passed: boolean;
+  stage: string | null;
+  stage2_method: string | null;
+  explanation?: string;
+  attempts_remaining?: number;
+  retry_cooldown_seconds?: number;
+  next_allowed_at?: string | null;
+  attempts_exhausted?: boolean;
+}
+
+export interface CheckItemProblemReportResponse {
+  report_id: string;
+  check_item_id: string;
+  reason_code: QuestionReportReason;
+  short_note: string;
+  status: string;
+  already_reported: boolean;
+  created_at: string;
+}
+
+export async function fetchStudentRoadmap(): Promise<RoadmapResponse> {
+  const res = await apiFetch("/api/v1/student/roadmap", { method: "GET" });
+  if (!res.ok) throw await parseApiError(res);
+  return (await res.json()) as RoadmapResponse;
+}
+
+export async function fetchSkillCheckItem(skillId: string): Promise<FetchCheckItemResponse> {
+  const res = await apiFetch(`/api/v1/student/skills/${encodeURIComponent(skillId)}/check-item`, {
+    method: "GET",
+  });
+  if (!res.ok) throw await parseApiError(res);
+  return (await res.json()) as FetchCheckItemResponse;
+}
+
+export async function completeSkillCheck(
+  skillId: string,
+  payload: { check_item_id: string; selected_option_key: string },
+): Promise<CompleteCheckResponse> {
+  const res = await apiFetch(`/api/v1/student/skills/${encodeURIComponent(skillId)}/complete-learning`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) throw await parseApiError(res);
+  return (await res.json()) as CompleteCheckResponse;
+}
+
+export async function reportCheckItemProblem(
+  checkItemId: string,
+  payload: { reason_code: QuestionReportReason; short_note: string },
+): Promise<CheckItemProblemReportResponse> {
+  const res = await apiFetch(`/api/v1/student/check-items/${encodeURIComponent(checkItemId)}/report-problem`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) throw await parseApiError(res);
+  return (await res.json()) as CheckItemProblemReportResponse;
+}

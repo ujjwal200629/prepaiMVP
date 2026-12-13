@@ -689,7 +689,7 @@ class DailyPlanItem(Base):
 
 
 class QuestionProblemReport(Base):
-    """Append-only student-submitted problem reports on diagnostic questions for review export."""
+    """Append-only student-submitted problem reports on diagnostic questions or Stage 2 check items."""
 
     __tablename__ = "question_problem_reports"
 
@@ -700,8 +700,11 @@ class QuestionProblemReport(Base):
     student_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
-    question_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("questions.id", ondelete="RESTRICT"), nullable=False
+    question_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("questions.id", ondelete="RESTRICT"), nullable=True
+    )
+    check_item_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("skill_check_items.id", ondelete="RESTRICT"), nullable=True
     )
     attempt_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("diagnostic_attempts.id", ondelete="SET NULL"), nullable=True

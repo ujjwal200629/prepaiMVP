@@ -511,7 +511,11 @@ def submit_diagnostic_attempt(
         raise AttemptAlreadySubmittedError("Attempt cannot be submitted.")
 
     merged_answers = dict(attempt["draft_answers_json"] or {})
-    merged_answers.update({str(k): str(v) for k, v in answers.items()})
+    # Submitted answers explicitly win over saved draft answers when keys overlap;
+    # non-empty submitted values overwrite prior draft choices while omitted items retain saved drafts.
+    for qid_key, val_key in answers.items():
+        if val_key:
+            merged_answers[str(qid_key)] = str(val_key)
 
     order_spec = list(attempt["question_order_json"])
     q_ids = [str(item["question_id"]) for item in order_spec]
@@ -893,8 +897,23 @@ def get_skill_check_item(
             {"uid": str(student_id), "sid": str(skill_id)},
         ).scalars().all()
     )
+    last_item_id = attempted_ids[0] if attempted_ids else None
+    last_seen_rank: dict[Any, int] = {}
+    for idx_rev, cid in enumerate(attempted_ids):
+        if cid not in last_seen_rank:
+            last_seen_rank[cid] = idx_rev
+
     attempted_set = set(attempted_ids)
-    chosen = next((it for it in items if it["id"] not in attempted_set), items[0])
+    unseen = [it for it in items if it["id"] not in attempted_set]
+    if unseen:
+        chosen = unseen[0]
+    elif len(items) > 1:
+        chosen = max(
+            (it for it in items if it["id"] != last_item_id),
+            key=lambda it: last_seen_rank.get(it["id"], 999),
+        )
+    else:
+        chosen = items[0]
 
     opts = [{"key": o["key"], "text": o["text"]} for o in chosen["options_json"]]
     random.SystemRandom().shuffle(opts)
@@ -997,6 +1016,7 @@ def complete_learning_check(
             target_id=skill_id,
             metadata={"check_item_id": str(check_item_id)},
         )
+        next_allowed_iso: str | None = None
         try:
             post_state = _get_check_attempt_state(
                 conn, settings=settings, student_id=student_id, skill_id=skill_id
@@ -1006,15 +1026,21 @@ def complete_learning_check(
         except LearningCheckCooldownError as exc:
             remaining = 0
             cooldown_secs = exc.retry_after_seconds
+            next_allowed_iso = exc.next_eligible_at.isoformat()
 
-        return {
+        fail_payload: dict[str, Any] = {
             "passed": False,
             "stage": cur_stage,
             "stage2_method": cur_method,
-            "explanation": chk["explanation"],
             "attempts_remaining": remaining,
             "retry_cooldown_seconds": cooldown_secs,
+            "attempts_exhausted": remaining == 0,
         }
+        # Only reveal the explanation once attempts in this batch are exhausted (never after early failures)
+        if remaining == 0:
+            fail_payload["explanation"] = chk["explanation"]
+            fail_payload["next_allowed_at"] = next_allowed_iso
+        return fail_payload
 
     cur_rank = STAGE_RANK.get(cur_stage, 0)
     if cur_rank >= STAGE_RANK["learning_completed"]:
@@ -1093,6 +1119,16 @@ VALID_REPORT_REASONS = frozenset(
 )
 
 
+def _validate_report_input(reason_code: str, short_note: str) -> str:
+    """Validate report reason and preserve unmodified plain text up to 280 chars (HTML escaping only at output)."""
+    if reason_code not in VALID_REPORT_REASONS:
+        raise ValueError(f"Invalid reason_code {reason_code!r}.")
+    cleaned_note = re.sub(r"[\x00-\x1f\x7f]", " ", short_note or "").strip()
+    if len(cleaned_note) > 280:
+        raise ValueError("short_note must be at most 280 characters.")
+    return cleaned_note
+
+
 def report_question_problem(
     conn: Connection,
     *,
@@ -1104,12 +1140,7 @@ def report_question_problem(
     attempt_id: uuid.UUID | None = None,
 ) -> dict[str, Any]:
     """Record a student question problem report idempotently inside the tenant scope."""
-    if reason_code not in VALID_REPORT_REASONS:
-        raise ValueError(f"Invalid reason_code {reason_code!r}.")
-
-    cleaned_note = re.sub(r"[\x00-\x1f\x7f]", " ", short_note or "").strip()
-    if len(cleaned_note) > 280:
-        raise ValueError("short_note must be at most 280 characters.")
+    cleaned_note = _validate_report_input(reason_code, short_note)
 
     set_tenant_context(conn, tenant_id)
     q_exists = conn.execute(
@@ -1189,6 +1220,93 @@ def report_question_problem(
         "report_id": str(row["id"]),
         "question_id": str(question_id),
         "attempt_id": str(attempt_id) if attempt_id else None,
+        "reason_code": reason_code,
+        "short_note": cleaned_note,
+        "status": "open",
+        "already_reported": False,
+        "created_at": row["created_at"].isoformat(),
+    }
+
+
+def report_check_item_problem(
+    conn: Connection,
+    *,
+    tenant_id: uuid.UUID,
+    student_id: uuid.UUID,
+    check_item_id: uuid.UUID,
+    reason_code: str,
+    short_note: str = "",
+) -> dict[str, Any]:
+    """Record a Stage 2 check-item problem report in the shared append-only report table."""
+    cleaned_note = _validate_report_input(reason_code, short_note)
+
+    set_tenant_context(conn, tenant_id)
+    chk_exists = conn.execute(
+        text("SELECT 1 FROM skill_check_items WHERE id = :cid"),
+        {"cid": str(check_item_id)},
+    ).first()
+    if not chk_exists:
+        raise LookupError("Check item not found.")
+
+    existing = conn.execute(
+        text(
+            """
+            SELECT id, reason_code, short_note, status, created_at
+            FROM question_problem_reports
+            WHERE student_id = :uid AND check_item_id = :cid
+            LIMIT 1
+            """
+        ),
+        {"uid": str(student_id), "cid": str(check_item_id)},
+    ).mappings().first()
+    if existing:
+        return {
+            "report_id": str(existing["id"]),
+            "check_item_id": str(check_item_id),
+            "reason_code": existing["reason_code"],
+            "short_note": existing["short_note"],
+            "status": existing["status"],
+            "already_reported": True,
+            "created_at": existing["created_at"].isoformat(),
+        }
+
+    rid = uuid.uuid4()
+    now = datetime.now(timezone.utc)
+    row = conn.execute(
+        text(
+            """
+            INSERT INTO question_problem_reports (
+                id, tenant_id, student_id, question_id, check_item_id, attempt_id, reason_code, short_note, status, created_at
+            )
+            VALUES (:id, :tid, :uid, NULL, :cid, NULL, :rc, :note, 'open', :now)
+            RETURNING id, created_at
+            """
+        ),
+        {
+            "id": str(rid),
+            "tid": str(tenant_id),
+            "uid": str(student_id),
+            "cid": str(check_item_id),
+            "rc": reason_code,
+            "note": cleaned_note,
+            "now": now,
+        },
+    ).mappings().one()
+
+    _insert_audit_log(
+        conn,
+        tenant_id=tenant_id,
+        actor_id=student_id,
+        actor_role="student",
+        action="check_item_problem_reported",
+        reason=reason_code,
+        target_type="skill_check_item",
+        target_id=check_item_id,
+        metadata={"reason_code": reason_code, "note_length": len(cleaned_note)},
+    )
+    return {
+        "report_id": str(row["id"]),
+        "check_item_id": str(check_item_id),
         "reason_code": reason_code,
         "short_note": cleaned_note,
         "status": "open",

@@ -139,7 +139,7 @@ def load_question_problem_reports_by_slug(migrator_engine: Engine) -> dict[str, 
         ]
         for tid in tenant_ids:
             set_tenant_context(conn, tid)
-            rows = conn.execute(
+            rows_q = conn.execute(
                 text(
                     """
                     SELECT q.slug, r.question_id, r.reason_code, r.short_note, r.created_at
@@ -149,12 +149,31 @@ def load_question_problem_reports_by_slug(migrator_engine: Engine) -> dict[str, 
                     """
                 )
             ).mappings().all()
-            for row in rows:
+            for row in rows_q:
                 by_slug.setdefault(str(row["slug"]), []).append(
                     {
                         "question_id": str(row["question_id"]),
                         "reason_code": str(row["reason_code"]),
-                        "short_note": sanitize_untrusted_report_text(str(row["short_note"])),
+                        "short_note": str(row["short_note"]),
+                        "created_at": row["created_at"].isoformat(),
+                    }
+                )
+            rows_c = conn.execute(
+                text(
+                    """
+                    SELECT c.slug, r.check_item_id, r.reason_code, r.short_note, r.created_at
+                    FROM question_problem_reports r
+                    JOIN skill_check_items c ON c.id = r.check_item_id
+                    ORDER BY r.created_at DESC
+                    """
+                )
+            ).mappings().all()
+            for row in rows_c:
+                by_slug.setdefault(str(row["slug"]), []).append(
+                    {
+                        "check_item_id": str(row["check_item_id"]),
+                        "reason_code": str(row["reason_code"]),
+                        "short_note": str(row["short_note"]),
                         "created_at": row["created_at"].isoformat(),
                     }
                 )
@@ -250,6 +269,16 @@ def export_content_review_pack(
             f"  - `{o['key']})` {o['text']}" + (" **(CORRECT)**" if o["key"] == c["correct_option_key"] else "")
             for o in c["options"]
         )
+        reports_for_c = (reported_problems_by_slug or {}).get(c["slug"], [])
+        c_report_lines = []
+        if reports_for_c:
+            c_report_lines.append("- **Student Problem Reports:**")
+            for rep in reports_for_c:
+                safe_note = sanitize_untrusted_report_text(rep.get("short_note", ""))
+                note_part = f" | note: {safe_note}" if safe_note else ""
+                c_report_lines.append(
+                    f"  - check_item `{rep['check_item_id']}` | `{rep['reason_code']}` | `{rep['created_at']}`{note_part}"
+                )
         lines.extend(
             [
                 f"### 3.{idx} `{c['slug']}` (Skill: `{c['skill_slug']}` — {skill_name_by_slug.get(c['skill_slug'], '')} | Difficulty: `{c['difficulty']}` | Status: `{c['status']}`)",
@@ -259,6 +288,7 @@ def export_content_review_pack(
                 f"- **Correct Answer:** `{c['correct_option_key']}`",
                 f"- **Explanation:** {c['explanation']}",
                 f"- **Source / Author Note:** {c['source_author_note']}",
+                *c_report_lines,
                 "- **Reviewer Verdict:** `[ ] Approve  [ ] Edit Needed  [ ] Reject` | **Notes:** __________________________________________",
                 "",
             ]

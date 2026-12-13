@@ -204,28 +204,33 @@ def test_question_problem_reports_rls_append_only_short_note_limit_and_rate_limi
             assert limited.status_code == 429
             assert int(limited.headers["Retry-After"]) >= 1
 
-        # Cross-tenant RLS isolation & append-only enforcement under prepai_app
+        # Verify DB stores raw unmodified short_note (HTML escaping happens at output/export only, never on stored data)
+        raw_xss_note = "Expected row count looks off. <script>alert(1)</script><img src=x onerror=alert(1)>"
         with app_engine.begin() as conn:
             set_tenant_context(conn, t2)
             assert conn.execute(text("SELECT count(*) FROM question_problem_reports")).scalar_one() == 0
 
             set_tenant_context(conn, t1)
             assert conn.execute(text("SELECT count(*) FROM question_problem_reports")).scalar_one() == 9
+            stored_note = conn.execute(
+                text("SELECT short_note FROM question_problem_reports WHERE question_id = :qid LIMIT 1"),
+                {"qid": q_ids[0]},
+            ).scalar_one()
+            assert stored_note == raw_xss_note
             with pytest.raises(ProgrammingError):
                 conn.execute(text("DELETE FROM question_problem_reports"))
 
-        # Export content review pack: ONLY question_id, reason_code, short_note, created_at; NO student identifiers; HTML rendered inertly
+        # Export content review pack: loader preserves raw DB data (still anonymized);
+        # HTML escaping occurs strictly on the export output!
         reports_by_slug = load_question_problem_reports_by_slug(migrator_engine)
         all_reports = [rep for reps in reports_by_slug.values() for rep in reps]
         assert len(all_reports) >= 1
         for rep in all_reports:
             assert set(rep.keys()) == {"question_id", "reason_code", "short_note", "created_at"}
+        assert any(rep["short_note"] == raw_xss_note for rep in all_reports)
         serialized_reports = json.dumps(reports_by_slug)
         for pii in (str(s1_uid), str(t1), "s1@rpt.edu", "Priya IdentifiableStudent", aid):
             assert pii not in serialized_reports
-        assert "<script>" not in serialized_reports
-        assert "<img" not in serialized_reports
-        assert "&lt;script&gt;alert(1)&lt;/script&gt;" in serialized_reports
 
         out_md = tmp_path / "PACK_WITH_REPORTS.md"
         export_content_review_pack(
@@ -280,12 +285,19 @@ def test_diagnostic_api_hides_keys_before_submit_resumes_same_question_and_is_id
             aid = start_json["attempt_id"]
             q0 = start_json["questions"][0]
 
-            # 2. Save answer + current_question_index=7 -> never expose answers in PATCH or GET before submit
+            # 2. Save draft answers for q0 (options[0]) & q1 (options[0]) + current_question_index=7
+            q1 = start_json["questions"][1]
+            draft_q0_choice = q0["options"][0]["key"]
+            submitted_q0_choice = q0["options"][1]["key"]
+            draft_q1_choice = q1["options"][0]["key"]
             save_r = client.patch(
                 f"/api/v1/student/diagnostic/{aid}/save",
                 headers=hdr,
                 json={
-                    "answers": {q0["question_id"]: q0["options"][0]["key"]},
+                    "answers": {
+                        q0["question_id"]: draft_q0_choice,
+                        q1["question_id"]: draft_q1_choice,
+                    },
                     "current_question_index": 7,
                 },
             )
@@ -308,14 +320,20 @@ def test_diagnostic_api_hides_keys_before_submit_resumes_same_question_and_is_id
             assert "correct_option_key" not in resume_r.text
             assert "explanation" not in resume_r.text
 
-            # 3. Double submit is strictly idempotent: same result, zero duplicate rows/audit counts
-            sub_answers = {q["question_id"]: q["options"][0]["key"] for q in start_json["questions"]}
+            # 3. Submitted answer MUST win when differing from saved draft (q0 submitted=options[1] vs draft=options[0]),
+            #    while q1 omitted from submit falls back to saved draft (options[0]), and double submit is idempotent!
+            sub_answers = {q["question_id"]: q["options"][0]["key"] for q in start_json["questions"][2:]}
+            sub_answers[q0["question_id"]] = submitted_q0_choice
             sub1 = client.post(f"/api/v1/student/diagnostic/{aid}/submit", headers=hdr, json={"answers": sub_answers})
             sub2 = client.post(f"/api/v1/student/diagnostic/{aid}/submit", headers=hdr, json={"answers": sub_answers})
             assert sub1.status_code == 200 and sub2.status_code == 200
             b1, b2 = sub1.json(), sub2.json()
             assert b1["already_submitted"] is False
             assert b2["already_submitted"] is True
+            fb_by_q = {item["question_id"]: item for item in b1["item_feedback"]}
+            assert fb_by_q[q0["question_id"]]["selected_option_key"] == submitted_q0_choice
+            assert fb_by_q[q0["question_id"]]["selected_option_key"] != draft_q0_choice
+            assert fb_by_q[q1["question_id"]]["selected_option_key"] == draft_q1_choice
             assert b1["pillar_results"] == b2["pillar_results"]
             assert len(b1["item_feedback"]) == 24
             assert len(b2["item_feedback"]) == 24

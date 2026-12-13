@@ -201,6 +201,12 @@ export default function StudentDashboardPage() {
                   {plan.total_planned_mins} / {plan.budget_mins} min planned · {plan.items.length} of max 4 items ·{" "}
                   <span className="font-mono">{plan.plan_date}</span>
                 </p>
+                <p className="mt-1 text-xs text-slate-700">
+                  Marking a plan item done does not change a skill&apos;s stage; only passing a check does.{" "}
+                  <Link href="/student/roadmap" className="font-semibold text-blue-700 hover:underline">
+                    Open Roadmap &amp; Checks →
+                  </Link>
+                </p>
               </div>
               <button
                 type="button"

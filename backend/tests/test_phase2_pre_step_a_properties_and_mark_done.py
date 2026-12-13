@@ -132,10 +132,18 @@ def _assert_partition_privacy(*, overall_sup: dict, raw_groups: list[dict], pub_
             assert hidden_inc_rem == 0 or hidden_inc_rem >= MIN_COHORT_SIZE
 
 
+DEFAULT_COHORT_PROP_SEED = 20261212
+
+
 def test_randomized_property_small_cohort_cannot_be_recovered_by_subtraction() -> None:
-    """Property test across 150 randomized multi-department + overlapping-batch cohorts verifying privacy invariants."""
-    env_seed = os.environ.get("PREPAI_COHORT_PROP_SEED", "").strip()
-    seed = int(env_seed) if env_seed else secrets.randbits(32)
+    """Property test across 150 randomized cohorts: deterministic default seed in CI, or PREPAI_COHORT_PROP_SEED=random."""
+    env_seed = os.environ.get("PREPAI_COHORT_PROP_SEED", "").strip().lower()
+    if env_seed == "random":
+        seed = secrets.randbits(32)
+    elif env_seed:
+        seed = int(env_seed)
+    else:
+        seed = DEFAULT_COHORT_PROP_SEED
     rng = random.Random(seed)
 
     try:
