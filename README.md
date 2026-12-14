@@ -46,6 +46,7 @@ To prevent documentation drift for a solo founder while keeping core technical s
 | **Roadmap & Backlog** | `DEVELOPMENT_ROADMAP.md`, `IMPLEMENTATION_BACKLOG.md` | [docs/ROADMAP_AND_BACKLOG.md](./docs/ROADMAP_AND_BACKLOG.md) |
 | **Operations & Testing** | `TESTING_STRATEGY.md`, `DEPLOYMENT_ARCHITECTURE.md`, `MONITORING_AND_MAINTENANCE.md` | [docs/OPERATIONS_AND_TESTING.md](./docs/OPERATIONS_AND_TESTING.md) |
 | **Pilot Readiness Checklist** | Added pre-pilot gate checklist (blocking vs optional items) | [docs/PILOT_READINESS_CHECKLIST.md](./docs/PILOT_READINESS_CHECKLIST.md) |
+| **Demo Script & Feedback Guide** | 10-minute grounded walkthrough + TPO/student/analyst interview templates | [docs/DEMO_SCRIPT.md](./docs/DEMO_SCRIPT.md) · [docs/FEEDBACK_QUESTIONS.md](./docs/FEEDBACK_QUESTIONS.md) |
 
 ---
 
