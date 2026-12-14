@@ -8,6 +8,7 @@ from typing import Literal
 from fastapi import APIRouter, BackgroundTasks, Depends, Request, status
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
+from sqlalchemy import text
 
 from app.core.config import Settings
 from app.core.rate_limit import get_client_ip
@@ -33,6 +34,7 @@ from app.domains.auth.service import (
     login_user,
     logout_refresh_session,
     register_student,
+    revoke_invite,
     rotate_refresh_session,
     verify_email_otp,
 )
@@ -487,14 +489,26 @@ def logout(
 
 
 @router.get("/me")
-def me(principal: AuthenticatedPrincipal = Depends(get_current_principal)) -> dict[str, str]:
-    """Return active authenticated principal metadata."""
+def me(
+    principal: AuthenticatedPrincipal = Depends(get_current_principal),
+    settings: Settings = Depends(get_app_settings),
+) -> dict[str, object]:
+    """Return active authenticated principal metadata including synthetic-demo tenant indicator."""
+    engine = get_runtime_engine(settings.database_url)
+    with engine.begin() as conn:
+        is_demo = bool(
+            conn.execute(
+                text("SELECT public.is_synthetic_demo_tenant(CAST(:tid AS uuid))"),
+                {"tid": str(principal.tenant_id)},
+            ).scalar_one_or_none()
+        )
     return {
         "user_id": str(principal.user_id),
         "tenant_id": str(principal.tenant_id),
         "role": principal.role,
         "email": principal.email,
         "full_name": principal.full_name,
+        "is_synthetic_demo": is_demo,
     }
 
 
@@ -505,8 +519,15 @@ def admin_create_invite(
     request: Request,
     principal: AuthenticatedPrincipal = Depends(require_roles("university_admin")),
     settings: Settings = Depends(get_app_settings),
-) -> dict[str, object]:
+) -> object:
     """Create a tenant-scoped, email-bound invitation (optionally binding cohort) and schedule invite email."""
+    enforce_rate_limit(
+        request,
+        scope="admin_invite_send",
+        identifier=f"{principal.tenant_id}:{principal.user_id}",
+        limit=settings.admin_invite_rate_limit_max_requests,
+        window_seconds=settings.admin_invite_rate_limit_window_seconds,
+    )
     engine = get_runtime_engine(settings.database_url)
     with engine.begin() as conn:
         try:
@@ -550,8 +571,36 @@ def admin_list_invites(
     principal: AuthenticatedPrincipal = Depends(require_roles("university_admin")),
     settings: Settings = Depends(get_app_settings),
 ) -> dict[str, object]:
-    """List pending and accepted invitations within the caller's tenant."""
+    """Return invite status counts and pending-only revocable invites within the caller's tenant."""
     engine = get_runtime_engine(settings.database_url)
     with engine.begin() as conn:
-        items = list_invites(conn, tenant_id=principal.tenant_id)
-    return {"invites": items}
+        return list_invites(conn, tenant_id=principal.tenant_id)
+
+
+@invites_router.post("/{invite_id}/revoke")
+def admin_revoke_invite(
+    invite_id: uuid.UUID,
+    request: Request,
+    principal: AuthenticatedPrincipal = Depends(require_roles("university_admin")),
+    settings: Settings = Depends(get_app_settings),
+) -> object:
+    """Revoke a pending tenant invitation and record an audit log entry."""
+    enforce_rate_limit(
+        request,
+        scope="admin_invite_revoke",
+        identifier=f"{principal.tenant_id}:{principal.user_id}",
+        limit=settings.admin_invite_rate_limit_max_requests,
+        window_seconds=settings.admin_invite_rate_limit_window_seconds,
+    )
+    engine = get_runtime_engine(settings.database_url)
+    with engine.begin() as conn:
+        try:
+            return revoke_invite(
+                conn,
+                tenant_id=principal.tenant_id,
+                actor_id=principal.user_id,
+                actor_role=principal.role,
+                invite_id=invite_id,
+            )
+        except LookupError as exc:
+            return _error_response(status.HTTP_404_NOT_FOUND, "INVITE_NOT_FOUND", str(exc), request)

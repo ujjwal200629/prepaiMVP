@@ -1056,32 +1056,106 @@ def create_invite(
     )
 
 
-def list_invites(conn: Connection, *, tenant_id: uuid.UUID) -> list[dict[str, Any]]:
-    """List tenant-scoped invitations (excluding token hashes)."""
+def list_invites(conn: Connection, *, tenant_id: uuid.UUID) -> dict[str, Any]:
+    """Return aggregate invite status counts plus strictly PENDING invitations (never accepted/user lists)."""
     set_tenant_context(conn, tenant_id)
+    now = datetime.now(timezone.utc)
+    count_row = conn.execute(
+        text(
+            """
+            SELECT
+                count(*) FILTER (
+                    WHERE accepted_at IS NULL AND revoked_at IS NULL AND expires_at > :now
+                ) AS pending_count,
+                count(*) FILTER (WHERE accepted_at IS NOT NULL) AS accepted_count,
+                count(*) FILTER (WHERE revoked_at IS NOT NULL) AS revoked_count,
+                count(*) FILTER (
+                    WHERE accepted_at IS NULL AND revoked_at IS NULL AND expires_at <= :now
+                ) AS expired_count
+            FROM invites
+            """
+        ),
+        {"now": now},
+    ).mappings().one()
+
     rows = conn.execute(
         text(
             """
-            SELECT id, email, role, department_id, batch_id, invited_by, expires_at, accepted_at, created_at
+            SELECT id, email, role, department_id, batch_id, expires_at, created_at
             FROM invites
+            WHERE accepted_at IS NULL
+              AND revoked_at IS NULL
+              AND expires_at > :now
             ORDER BY created_at DESC
             """
-        )
+        ),
+        {"now": now},
     ).mappings().all()
-    return [
-        {
-            "id": str(r["id"]),
-            "email": r["email"],
-            "role": r["role"],
-            "department_id": str(r["department_id"]) if r["department_id"] else None,
-            "batch_id": str(r["batch_id"]) if r["batch_id"] else None,
-            "invited_by": str(r["invited_by"]),
-            "expires_at": r["expires_at"].isoformat(),
-            "accepted_at": r["accepted_at"].isoformat() if r["accepted_at"] else None,
-            "created_at": r["created_at"].isoformat(),
-        }
-        for r in rows
-    ]
+
+    return {
+        "counts": {
+            "pending": int(count_row["pending_count"]),
+            "accepted": int(count_row["accepted_count"]),
+            "revoked": int(count_row["revoked_count"]),
+            "expired": int(count_row["expired_count"]),
+        },
+        "invites": [
+            {
+                "id": str(r["id"]),
+                "email": r["email"],
+                "role": r["role"],
+                "department_id": str(r["department_id"]) if r["department_id"] else None,
+                "batch_id": str(r["batch_id"]) if r["batch_id"] else None,
+                "expires_at": r["expires_at"].isoformat(),
+                "created_at": r["created_at"].isoformat(),
+            }
+            for r in rows
+        ],
+    }
+
+
+def revoke_invite(
+    conn: Connection,
+    *,
+    tenant_id: uuid.UUID,
+    actor_id: uuid.UUID,
+    actor_role: str,
+    invite_id: uuid.UUID,
+) -> dict[str, Any]:
+    """Revoke a still-pending invitation inside the caller's tenant and audit the action."""
+    set_tenant_context(conn, tenant_id)
+    now = datetime.now(timezone.utc)
+    row = conn.execute(
+        text(
+            """
+            UPDATE invites
+            SET revoked_at = :now,
+                expires_at = :now
+            WHERE id = :iid
+              AND accepted_at IS NULL
+              AND revoked_at IS NULL
+              AND expires_at > :now
+            RETURNING id, email, role
+            """
+        ),
+        {"now": now, "iid": str(invite_id)},
+    ).mappings().first()
+    if not row:
+        raise LookupError("Pending invitation not found in tenant.")
+
+    email_hash_prefix = hashlib.sha256(row["email"].strip().lower().encode("utf-8")).hexdigest()[:16]
+    _insert_audit_log(
+        conn,
+        tenant_id=tenant_id,
+        actor_id=actor_id,
+        actor_role=actor_role,
+        action="invite_revoked",
+        reason="admin_revoked_pending_invite",
+        target_type="invite",
+        target_id=row["id"],
+        metadata={"role": row["role"], "email_sha256_prefix": email_hash_prefix},
+    )
+    return {"revoked": True, "invite_id": str(row["id"])}
 
 
 def accept_invite(
@@ -1112,7 +1186,7 @@ def accept_invite(
     invite = conn.execute(
         text(
             """
-            SELECT id, email, role, department_id, batch_id, expires_at, accepted_at
+            SELECT id, email, role, department_id, batch_id, expires_at, accepted_at, revoked_at
             FROM invites
             WHERE token_hash = :thash
             FOR UPDATE
@@ -1125,6 +1199,7 @@ def accept_invite(
     if (
         not invite
         or invite["accepted_at"] is not None
+        or invite["revoked_at"] is not None
         or invite["expires_at"] <= now
         or invite["email"].strip().lower() != normalized_email
         or invite["role"] not in _INVITABLE_ROLES

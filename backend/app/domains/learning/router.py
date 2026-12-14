@@ -211,6 +211,7 @@ class PillarBandDistribution(BaseModel):
 class UniversityAnalyticsResponse(BaseModel):
     """Strict group-summaries-only university analytics schema (enforced by contract test)."""
 
+    is_synthetic_demo: bool = False
     privacy_policy: AnalyticsPrivacyPolicy
     overall: OverallAggregateBucket
     by_department: list[DepartmentAggregateBucket]

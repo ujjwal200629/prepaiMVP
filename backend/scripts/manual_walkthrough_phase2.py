@@ -4,7 +4,11 @@ Walks: register -> OTP verify -> login -> consent -> goal/budget -> start & subm
 -> view roadmap/gaps & daily plan -> Stage 2 separate check item -> university analytics small-cohort suppression.
 
 Usage:
+    # Step 1: apply database migrations
     cd d:\\prepaiMVP\\backend
+    d:\\prepaiMVP\\.venv\\Scripts\\alembic.exe upgrade head
+
+    # Step 2: run manual walkthrough
     d:\\prepaiMVP\\.venv\\Scripts\\python.exe scripts\\manual_walkthrough_phase2.py
 """
 

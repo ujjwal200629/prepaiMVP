@@ -87,6 +87,11 @@ export function PortalShell({
                 SIMULATED SHELL
               </span>
             )}
+            {user.is_synthetic_demo && (
+              <span className="inline-flex items-center rounded-full border border-fuchsia-300 bg-fuchsia-50 px-2.5 py-0.5 text-xs font-bold uppercase tracking-wide text-fuchsia-900">
+                SYNTHETIC DEMO DATA
+              </span>
+            )}
           </div>
           <p className="mt-1 text-xs text-slate-600">
             Signed in as <span className="font-medium text-slate-900">{user.email}</span> ({user.role}) · Token held in
@@ -122,6 +127,18 @@ export function PortalShell({
           </button>
         </div>
       </header>
+      {user.is_synthetic_demo && (
+        <div
+          role="note"
+          className="mb-5 rounded-xl border-2 border-fuchsia-300 bg-fuchsia-50 px-4 py-3 text-xs text-fuchsia-950"
+        >
+          <p className="font-bold uppercase tracking-wide">SYNTHETIC DEMO DATA</p>
+          <p className="mt-0.5">
+            This isolated tenant contains synthetic development accounts (@example.test) and generated baseline results
+            only. Never treat these figures as real student data.
+          </p>
+        </div>
+      )}
       {children}
     </main>
   );

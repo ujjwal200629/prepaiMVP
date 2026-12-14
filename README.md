@@ -45,6 +45,7 @@ To prevent documentation drift for a solo founder while keeping core technical s
 | **External Integrations** | `EXTERNAL_INTEGRATIONS.md` | [docs/EXTERNAL_INTEGRATIONS.md](./docs/EXTERNAL_INTEGRATIONS.md) |
 | **Roadmap & Backlog** | `DEVELOPMENT_ROADMAP.md`, `IMPLEMENTATION_BACKLOG.md` | [docs/ROADMAP_AND_BACKLOG.md](./docs/ROADMAP_AND_BACKLOG.md) |
 | **Operations & Testing** | `TESTING_STRATEGY.md`, `DEPLOYMENT_ARCHITECTURE.md`, `MONITORING_AND_MAINTENANCE.md` | [docs/OPERATIONS_AND_TESTING.md](./docs/OPERATIONS_AND_TESTING.md) |
+| **Pilot Readiness Checklist** | Added pre-pilot gate checklist (blocking vs optional items) | [docs/PILOT_READINESS_CHECKLIST.md](./docs/PILOT_READINESS_CHECKLIST.md) |
 
 ---
 

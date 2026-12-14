@@ -11,6 +11,7 @@ export interface AuthUser {
   role: "student" | "university_staff" | "university_admin" | "super_admin";
   email: string;
   full_name: string;
+  is_synthetic_demo?: boolean;
 }
 
 export interface ApiErrorDetails {

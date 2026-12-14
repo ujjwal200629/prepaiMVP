@@ -38,10 +38,10 @@
 | `POST /api/v1/auth/login` | Public | Rate-limited login; issues memory-only access JWT (`iss`/`aud`/`jti`) + `HttpOnly`, `SameSite=Lax` refresh + CSRF cookies |
 | `POST /api/v1/auth/refresh` | Auth | Strict `Origin` + CSRF-checked refresh token rotation (10s single-use grace + reuse revocation) |
 | `POST /api/v1/auth/logout` | Auth | Strict `Origin` + CSRF-checked refresh token revocation |
-| `GET /api/v1/auth/me` | Auth | Returns active verified principal metadata (`user_id`, `tenant_id`, `role`, `email`, `full_name`) |
+| `GET /api/v1/auth/me` | Auth | Returns active verified principal metadata (`user_id`, `tenant_id`, `role`, `email`, `full_name`, `is_synthetic_demo`) |
 | `GET/POST /api/v1/student/consent` | `student` | View & record append-only DPDP consents (`core_analytics` required; `tenant_visibility` optional) |
-| `GET /api/v1/student/dashboard` | `student` | Consent-gated (`403 CONSENT_REQUIRED`) minimal `SIMULATED` Student Portal shell |
-| `GET/POST /api/v1/admin/invites` | `university_admin` | Create & list tenant-scoped email-bound hashed invites (never `super_admin`; Option A supports optional same-tenant active `department_id` & `batch_id` on `role='student'` invites applied on acceptance) |
+| `GET /api/v1/student/dashboard` | `student` | Consent-gated (`403 CONSENT_REQUIRED`) Student Portal status entrypoint |
+| `GET/POST /api/v1/admin/invites` & `POST .../invites/{id}/revoke` | `university_admin` | Send student/staff invites (`20/hr` rate-limited; Option A supports same-tenant active `department_id` & `batch_id`), view `{pending, accepted, revoked, expired}` status counts + pending-only revocable rows (never accepted user lists/search), and revoke pending invites (audit-logged) |
 | `GET /api/v1/university/overview` | `university_*` | Minimal `SIMULATED`-labelled University Portal shell overview (expanded in Phase 6) |
 | `GET /api/v1/admin/tenants` | `super_admin` | Audited `prepai_platform` tenant listing + `SIMULATED` ops shell summary |
 | `GET /api/v1/ai/provider-status` | Auth | Reports active `LLMProvider` (`mock`, `simulated=true`) and tenant usage stub summary |

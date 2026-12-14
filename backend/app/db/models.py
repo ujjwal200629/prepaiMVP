@@ -39,6 +39,9 @@ class Tenant(Base):
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="active")
     is_platform: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
+    is_synthetic_demo: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("false")
+    )
     allowed_domains: Mapped[list[str]] = mapped_column(
         ARRAY(String(255)), nullable=False, server_default=text("'{}'::text[]")
     )
@@ -188,6 +191,7 @@ class Invite(Base):
     )
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )

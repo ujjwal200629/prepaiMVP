@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { PortalShell } from "@/components/PortalShell";
 import { useAuth } from "@/context/AuthContext";
 import { ApiError } from "@/lib/auth-client";
@@ -342,12 +343,22 @@ export default function UniversityDashboardPage() {
 
             {/* Controlled Department & Batch Management (university_admin writes; university_staff read-only) */}
             <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-4 shadow-xs sm:p-5">
-              <div>
-                <h2 className="text-base font-bold text-slate-900">Controlled Departments &amp; Batches</h2>
-                {!isAdmin && (
-                  <p className="mt-1 text-xs font-medium text-slate-700">
-                    Read-only access: only a University Admin can create departments or batches.
-                  </p>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-base font-bold text-slate-900">Controlled Departments &amp; Batches</h2>
+                  {!isAdmin && (
+                    <p className="mt-1 text-xs font-medium text-slate-700">
+                      Read-only access: only a University Admin can create departments or batches.
+                    </p>
+                  )}
+                </div>
+                {isAdmin && (
+                  <Link
+                    href="/university/invites"
+                    className="rounded-lg border border-blue-700 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-800 hover:bg-blue-100"
+                  >
+                    Manage Invites →
+                  </Link>
                 )}
               </div>
 

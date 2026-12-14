@@ -1,7 +1,10 @@
 """Manual HTTP walkthrough for Slice 1.3b auth, console OTP, consent gate, dashboard, refresh, and logout.
 
-Run standalone (spins up an ephemeral localhost uvicorn server + temporary tenant):
+Step 1 (always run migrations first in development):
     cd d:\\prepaiMVP\\backend
+    d:\\prepaiMVP\\.venv\\Scripts\\alembic.exe upgrade head
+
+Step 2 — Run standalone (spins up an ephemeral localhost uvicorn server + temporary tenant):
     d:\\prepaiMVP\\.venv\\Scripts\\python.exe scripts\\manual_walkthrough_1_3b.py
 
 Or against an already-running local uvicorn server (`APP_ENV=development` on 127.0.0.1:8000):

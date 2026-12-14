@@ -39,12 +39,14 @@
 
 > **Low-RAM Execution Discipline (~7.42 GB usable RAM):** Never run `next dev`, PostgreSQL, Ollama, and heavy Playwright/Vitest/pytest suites simultaneously. Run backend `pytest`, frontend `Vitest`, `next build`, and standalone `Playwright` E2E (`PLAYWRIGHT_BROWSERS_PATH=D:\caches\ms-playwright`) sequentially, stopping background servers afterward.
 >
-> **Canonical Local Run Command:**
+> **Manual Walkthrough Step 1 & Canonical Local Run Command:**
+> Always run migrations first (Step 1 in all manual walkthroughs; `development` startup warns loudly if behind):
 > ```powershell
 > Set-Location d:\prepaiMVP\backend
+> d:\prepaiMVP\.venv\Scripts\alembic.exe upgrade head
 > d:\prepaiMVP\.venv\Scripts\uvicorn.exe app.main:create_app --factory --host 127.0.0.1 --port 8000
 > ```
-> *(`backend/app/main.py` defines `create_app()` and also exports `app = create_app()`, so both `app.main:create_app --factory` and `app.main:app` run the identical FastAPI app; use `app.main:create_app --factory` consistently.)*
+> *(`backend/app/main.py` defines `create_app()` and also exports `app = create_app()`, so both `app.main:create_app --factory` and `app.main:app` run the identical FastAPI app; use `app.main:create_app --factory` consistently. Manual walkthroughs: Step 1 `alembic.exe upgrade head`, then `scripts\manual_walkthrough_1_3b.py` or `scripts\manual_walkthrough_phase2.py`.)*
 
 ---
 

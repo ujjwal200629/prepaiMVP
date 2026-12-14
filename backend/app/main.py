@@ -2,12 +2,19 @@
 
 from __future__ import annotations
 
+import logging
+import sys
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from alembic.config import Config as AlembicConfig
+from alembic.script import ScriptDirectory
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
-from sqlalchemy import text
+from sqlalchemy import create_engine, text
 
 from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging
@@ -30,6 +37,50 @@ from app.domains.learning.router import student_router as student_learning_route
 from app.domains.learning.router import university_router as university_learning_router
 
 
+startup_logger = logging.getLogger("prepai.startup")
+BACKEND_ROOT = Path(__file__).resolve().parents[1]
+
+
+def _read_db_alembic_heads(migration_database_url: str) -> list[str]:
+    """Read current applied Alembic revision(s) using the migration connection."""
+    engine = create_engine(migration_database_url, future=True)
+    try:
+        with engine.connect() as conn:
+            return [str(v) for v in conn.execute(text("SELECT version_num FROM alembic_version")).scalars().all()]
+    finally:
+        engine.dispose()
+
+
+def check_dev_migration_currency(settings: Settings) -> str | None:
+    """In development startup, warn loudly if DB revision trails local Alembic code head."""
+    if settings.app_env != "development":
+        return None
+    try:
+        cfg = AlembicConfig(str(BACKEND_ROOT / "alembic.ini"))
+        cfg.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
+        code_heads = sorted(ScriptDirectory.from_config(cfg).get_heads())
+        db_heads = sorted(_read_db_alembic_heads(settings.migration_database_url))
+    except Exception as exc:
+        msg = (
+            f"WARNING: Could not verify Alembic migration currency in development ({exc}). "
+            "Run: alembic upgrade head"
+        )
+        startup_logger.warning(msg)
+        print(msg, file=sys.stderr, flush=True)
+        return msg
+
+    if set(db_heads) != set(code_heads):
+        msg = (
+            f"WARNING: Database migration version is behind code! "
+            f"db_version={db_heads or ['<empty>']} expected_head={code_heads}. "
+            f"Run: alembic upgrade head"
+        )
+        startup_logger.warning(msg)
+        print(f"\n{'=' * 72}\n{msg}\n{'=' * 72}\n", file=sys.stderr, flush=True)
+        return msg
+    return None
+
+
 class UniversityOverviewResponse(BaseModel):
     """Typed aggregate-only university shell response (no per-student data)."""
 
@@ -48,8 +99,14 @@ def create_app(
     active_settings = settings or get_settings()
     configure_logging(active_settings.log_level)
 
-    app = FastAPI(title=active_settings.app_name, version="0.1.0")
+    @asynccontextmanager
+    async def lifespan(app_instance: FastAPI):
+        app_instance.state.migration_warning = check_dev_migration_currency(active_settings)
+        yield
+
+    app = FastAPI(title=active_settings.app_name, version="0.1.0", lifespan=lifespan)
     app.state.settings = active_settings
+    app.state.migration_warning = None
     app.state.email_sender = email_sender or ConsoleEmailSender()
     app.state.llm_provider = llm_provider or MockProvider()
     app.state.llm_usage_recorder = InMemoryUsageRecorder()
@@ -133,6 +190,7 @@ def create_app(
                 "db_role": db_role,
                 "pgvector_status": "deferred_phase_2",
                 "outbox_worker_status": "deferred",
+                "migration_warning": getattr(request.app.state, "migration_warning", None),
                 "request_id": getattr(request.state, "request_id", ""),
             }
         else:

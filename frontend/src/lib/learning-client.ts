@@ -536,3 +536,53 @@ export async function assignUniversityStudentsByEmail(payload: {
   if (!res.ok) throw await parseApiError(res);
   return (await res.json()) as { assignments_applied: number };
 }
+
+export interface AdminInviteCounts {
+  pending: number;
+  accepted: number;
+  revoked: number;
+  expired: number;
+}
+
+export interface AdminPendingInvite {
+  id: string;
+  email: string;
+  role: "student" | "university_staff" | "university_admin";
+  department_id: string | null;
+  batch_id: string | null;
+  expires_at: string;
+  created_at: string;
+}
+
+export interface AdminInvitesListResponse {
+  counts: AdminInviteCounts;
+  invites: AdminPendingInvite[];
+}
+
+export async function fetchAdminInvites(): Promise<AdminInvitesListResponse> {
+  const res = await apiFetch("/api/v1/admin/invites", { method: "GET" });
+  if (!res.ok) throw await parseApiError(res);
+  return (await res.json()) as AdminInvitesListResponse;
+}
+
+export async function createAdminInvite(payload: {
+  email: string;
+  role: "student" | "university_staff" | "university_admin";
+  department_id?: string | null;
+  batch_id?: string | null;
+}): Promise<AdminPendingInvite> {
+  const res = await apiFetch("/api/v1/admin/invites", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) throw await parseApiError(res);
+  return (await res.json()) as AdminPendingInvite;
+}
+
+export async function revokeAdminInvite(inviteId: string): Promise<{ revoked: boolean; invite_id: string }> {
+  const res = await apiFetch(`/api/v1/admin/invites/${encodeURIComponent(inviteId)}/revoke`, {
+    method: "POST",
+  });
+  if (!res.ok) throw await parseApiError(res);
+  return (await res.json()) as { revoked: boolean; invite_id: string };
+}

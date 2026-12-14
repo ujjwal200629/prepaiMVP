@@ -666,7 +666,15 @@ def get_university_aggregate_analytics(
                 }
             )
 
+    is_demo = bool(
+        conn.execute(
+            text("SELECT public.is_synthetic_demo_tenant(CAST(:tid AS uuid))"),
+            {"tid": str(tenant_id)},
+        ).scalar_one_or_none()
+    )
+
     return {
+        "is_synthetic_demo": is_demo,
         "privacy_policy": {
             "min_cohort_size": MIN_COHORT_SIZE,
             "complementary_suppression": True,
