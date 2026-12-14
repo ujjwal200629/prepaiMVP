@@ -4,28 +4,33 @@
 
 ---
 
-## 0. Pre-Demo Local Setup (2 Minutes Before Meeting)
+## 0. Before a Live Demo
 
-> Ensure `APP_ENV=development` in `backend/.env`, PostgreSQL 16 is running on `127.0.0.1:5433`, and `frontend` has been built (`npm run build`). Do **not** run heavy test suites at the same time on `~7.4 GB` RAM laptops.
+Follow this checklist in order (tested on `~7.4 GB` RAM laptop):
 
-1. **Migrate & Seed the Isolated Synthetic Cohort (`67` students across `CSE=28`, `DSAI=24`, `ECE=12`, `MECH=3` and `2` batches):**
-   ```powershell
-   Set-Location d:\prepaiMVP\backend
-   d:\prepaiMVP\.venv\Scripts\alembic.exe upgrade head
-   d:\prepaiMVP\.venv\Scripts\python.exe scripts\seed_synthetic_cohort.py --seed
-   ```
-   *(Enter a fresh interactive demo password when prompted via `getpass`. Never use a real password.)*
+- [ ] **Close all other apps** (browsers/tabs, heavy IDEs, Docker, Ollama) so memory stays clear for PostgreSQL + FastAPI + Next.js.
+- [ ] **Run database migrations:**
+  ```powershell
+  Set-Location d:\prepaiMVP\backend
+  d:\prepaiMVP\.venv\Scripts\alembic.exe upgrade head
+  ```
+- [ ] **Seed the isolated synthetic cohort (`67` students across `CSE=28`, `DSAI=24`, `ECE=12`, `MECH=3` and `2` batches):**
+  ```powershell
+  d:\prepaiMVP\.venv\Scripts\python.exe scripts\seed_synthetic_cohort.py --seed
+  ```
+  *(Enter a fresh interactive demo password when prompted via `getpass`. Never use a real password.)*
+- [ ] **Use the Next.js production build (`npm run start`)** instead of `npm run dev` (ensure `npm run build` already succeeded beforehand):
+  ```powershell
+  # Terminal 1 (Backend)
+  Set-Location d:\prepaiMVP\backend
+  d:\prepaiMVP\.venv\Scripts\uvicorn.exe app.main:create_app --factory --host 127.0.0.1 --port 8000
 
-2. **Start Backend + Built Frontend (separate terminals):**
-   ```powershell
-   # Terminal 1 (Backend)
-   Set-Location d:\prepaiMVP\backend
-   d:\prepaiMVP\.venv\Scripts\uvicorn.exe app.main:create_app --factory --host 127.0.0.1 --port 8000
-
-   # Terminal 2 (Frontend)
-   Set-Location d:\prepaiMVP\frontend
-   npm run start
-   ```
+  # Terminal 2 (Frontend — production build only)
+  Set-Location d:\prepaiMVP\frontend
+  npm run start
+  ```
+- [ ] **Have a screen recording ready as backup** in case laptop RAM, local services, or screen-sharing lags during the call.
+- [ ] **Delete the synthetic cohort afterwards** once the demo ends (`scripts\seed_synthetic_cohort.py --delete`).
 
 ---
 
@@ -111,12 +116,22 @@
 
 ---
 
-## 3. Grounded Answers to Likely Questions
+## 3. Where Would Our Data Live?
+
+If a university contact asks directly where student data resides:
+
+- **Today (Demo & Development):** Everything runs locally on this laptop inside local PostgreSQL 16 (`127.0.0.1:5433`) using **100% synthetic data** (`@cohort-demo.example.test`). No real student data is stored anywhere.
+- **For a Pilot:** Before onboarding any real students, data would move to a **managed or self-hosted database in an India region with encrypted backups**, only after signing a formal **Data Processing Agreement (DPA)**.
+- **Vendor Status:** **No hosting or database vendor has been chosen yet.** Do not name a cloud/hosting vendor or claim regulatory compliance, certifications, or completed external security audits.
+
+---
+
+## 4. Grounded Answers to Likely Questions
 
 | Likely Question | Honest, Code-Verified Answer Today |
 | :--- | :--- |
-| **Where does student data live right now?** | During local demos, everything runs on **local PostgreSQL 16** (`127.0.0.1:5433`) using **100% synthetic `@cohort-demo.example.test` records**. No real student data is stored anywhere. For a live pilot, data moves onto reliable dedicated hosting (`~1,500–5,000 INR/mo` post-commitment) with automated daily encrypted backups and tested restore drills under an Indian OPC/Pvt Ltd legal entity and university DPA. |
+| **Where would our data live?** | See Section 3 above: today only locally on this laptop with synthetic data; for a pilot, a managed or self-hosted database in an India region with encrypted backups after signing a DPA (no vendor chosen yet). |
 | **Who sees individual student data?** | **Not the university.** University Admin and Staff portals query **aggregate-only** endpoints protected by minimum cohort size (`n >= 5`) + complementary cell suppression, and no university endpoint returns student names, emails, or individual scores. Inside the database, tenant isolation uses `tenant_id` + PostgreSQL `FORCE ROW LEVEL SECURITY` via low-privilege `prepai_app` (and a separate read-only `prepai_platform` role without `password_hash` for audited `super_admin` directory views). |
 | **What does the `DRAFT CONTENT` banner mean?** | All `48` skills, `24` diagnostic questions, `96` Stage 2 check items (`2`/skill), and `28` curated resource links currently carry status `DRAFT`. Production (`APP_ENV=production`) refuses to serve `DRAFT` content. Only `prepai_migrator` can promote items to `APPROVED` with a named reviewer, date, and SHA-256 hash — and any content change auto-reverts status back to `DRAFT`. Before pilot, check banks also expand from `2` to `6–8` items/skill. |
-| **What is `SIMULATED` right now?** | Three specific components: **(1) Email delivery** (`ConsoleEmailSender` logs OTPs/invite tokens to console in `development` via `BackgroundTasks`, no Brevo/Resend SMTP yet); **(2) LLM Provider** (`MockProvider` returns deterministic `[SIMULATED]` stubs; no local Ollama or hosted API runs during student flows); **(3) Ops/Home shells** (`/` landing page and `/admin/tenants` ops directory are marked `SIMULATED`, whereas Student & University Phase 2 screens serve real PostgreSQL-backed data). |
+| **What is `SIMULATED` right now?** | Three specific components: **(1) Email delivery** (`ConsoleEmailSender` logs OTPs/invite tokens to console in `development` via `BackgroundTasks`, no live external email sender wired yet); **(2) LLM Provider** (`MockProvider` returns deterministic `[SIMULATED]` stubs; no local Ollama or hosted API runs during student flows); **(3) Ops/Home shells** (`/` landing page and `/admin/tenants` ops directory are marked `SIMULATED`, whereas Student & University Phase 2 screens serve real PostgreSQL-backed data). |
 | **What is NOT built yet?** | Stage 3 verified SQL sandbox & timed assessments; Stage 4 monthly projects, GitHub link-in, viva defence & Career Passport; Ollama-generated notes & grounded AI mentor; text/voice mock interviews; curated opportunity verification & tracker; TOTP MFA for admins; self-service password reset; durable email outbox; shared rate limiter; DPDP export/delete endpoints; and recruiter portal. Full tracker: [PILOT_READINESS_CHECKLIST.md](./PILOT_READINESS_CHECKLIST.md). |
