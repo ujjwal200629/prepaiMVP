@@ -16,6 +16,7 @@ vi.mock("next/navigation", () => ({
 
 const FORBIDDEN_PATTERNS = [
   /CONCEPT PREVIEW: simulated data/i,
+  /Sample university and student\. Recommendations and interview questions are scripted in this prototype\./i,
   /\bAgent\s*[1-6]\b/i,
   /\borchestrator\b/i,
   /rules engine/i,

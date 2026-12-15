@@ -133,8 +133,7 @@ export function PreviewShell({ children }: { children: ReactNode }) {
             {children}
 
             {/* Discreet Honesty Footer */}
-            <footer className="mt-12 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--pv-glass-outer-ring)] pt-5 text-[11px] text-[var(--pv-text-subtle)]">
-              <p>Sample university and student. Recommendations and interview questions are scripted in this prototype.</p>
+            <footer className="mt-12 flex items-center justify-start border-t border-[var(--pv-glass-outer-ring)] pt-5">
               <Chip>Prototype · sample data</Chip>
             </footer>
           </main>
