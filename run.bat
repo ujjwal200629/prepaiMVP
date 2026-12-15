@@ -15,6 +15,10 @@ if not defined PS_CMD (
     where pwsh.exe >nul 2>&1
     if not errorlevel 1 set "PS_CMD=pwsh.exe"
 )
+if defined PS_CMD (
+    %PS_CMD% -NoProfile -Command "exit 0" >nul 2>&1
+    if errorlevel 1 set "PS_CMD="
+)
 
 if not exist "docker-compose.yml" (
     echo [ERROR] docker-compose.yml was not found in this folder:
