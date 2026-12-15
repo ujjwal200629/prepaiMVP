@@ -2,6 +2,23 @@
 setlocal EnableExtensions
 cd /d "%~dp0\..\.."
 
+set "PATH=%SystemRoot%\System32\WindowsPowerShell\v1.0;%SystemRoot%\System32;%ProgramFiles%\PowerShell\7;%PATH%"
+set "PS_CMD="
+if exist "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" set "PS_CMD=powershell.exe"
+if not defined PS_CMD (
+    where powershell.exe >nul 2>&1
+    if not errorlevel 1 set "PS_CMD=powershell.exe"
+)
+if not defined PS_CMD (
+    where pwsh.exe >nul 2>&1
+    if not errorlevel 1 set "PS_CMD=pwsh.exe"
+)
+if not defined PS_CMD (
+    echo [ERROR] PowerShell was not found.
+    if not "%PREPAI_LAUNCHER_HEADLESS%"=="1" pause
+    exit /b 1
+)
+
 title PrepAI - Non-Docker Local Fallback Launcher
 echo ============================================================================
 echo   PrepAI - Local Fallback Launcher (Non-Docker)
@@ -33,7 +50,7 @@ if not exist "frontend\.next\BUILD_ID" (
     exit /b 1
 )
 
-powershell -NoProfile -Command "$ports=@(3000,8000); $hits=@(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object { $ports -contains $_.LocalPort } | Select-Object LocalPort, OwningProcess -Unique); if ($hits.Count -gt 0) { $msgs=foreach($h in $hits){ $pname=(Get-Process -Id $h.OwningProcess -ErrorAction SilentlyContinue).ProcessName; 'port ' + $h.LocalPort + ' in use by PID ' + $h.OwningProcess + ' [' + $pname + ']' }; Write-Host ('[ERROR] Required port(s) already in use: ' + ($msgs -join '; ')); exit 1 }"
+%PS_CMD% -NoProfile -Command "$ports=@(3000,8000); $hits=@(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object { $ports -contains $_.LocalPort } | Select-Object LocalPort, OwningProcess -Unique); if ($hits.Count -gt 0) { $msgs=foreach($h in $hits){ $pname=(Get-Process -Id $h.OwningProcess -ErrorAction SilentlyContinue).ProcessName; 'port ' + $h.LocalPort + ' in use by PID ' + $h.OwningProcess + ' [' + $pname + ']' }; Write-Host ('[ERROR] Required port(s) already in use: ' + ($msgs -join '; ')); exit 1 }"
 if errorlevel 1 (
     echo         If Docker PrepAI is running, run: run.bat stop
     if not "%PREPAI_LAUNCHER_HEADLESS%"=="1" pause
@@ -41,7 +58,7 @@ if errorlevel 1 (
 )
 
 set "PG16_STATUS=MISSING"
-for /f "usebackq delims=" %%S in (`powershell -NoProfile -Command "$s=Get-Service postgresql-x64-16 -ErrorAction SilentlyContinue; if ($s) { $s.Status } else { 'MISSING' }"`) do set "PG16_STATUS=%%S"
+for /f "usebackq delims=" %%S in (`%PS_CMD% -NoProfile -Command "$s=Get-Service postgresql-x64-16 -ErrorAction SilentlyContinue; if ($s) { $s.Status } else { 'MISSING' }"`) do set "PG16_STATUS=%%S"
 if /I not "%PG16_STATUS%"=="Running" (
     echo [WARNING] Service postgresql-x64-16 status is "%PG16_STATUS%".
     echo           Local backend expects PostgreSQL 16 running on 127.0.0.1:5433.
@@ -64,7 +81,7 @@ start "PrepAI Backend (Local)" /D "%CD%\backend" cmd /k "..\.venv\Scripts\uvicor
 echo [3/3] Launching local Next.js frontend (localhost:3000)...
 start "PrepAI Frontend (Local)" /D "%CD%\frontend" cmd /k "npm run start"
 
-powershell -NoProfile -Command "$deadline=(Get-Date).AddSeconds(45); while ((Get-Date) -lt $deadline) { try { $r1=Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:8000/api/v1/health' -TimeoutSec 2; $r2=Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:3000/' -TimeoutSec 2; if ($r1.StatusCode -eq 200 -and $r2.StatusCode -eq 200) { exit 0 } } catch {}; Start-Sleep -Seconds 2 }; exit 1"
+%PS_CMD% -NoProfile -Command "$deadline=(Get-Date).AddSeconds(45); while ((Get-Date) -lt $deadline) { try { $r1=Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:8000/api/v1/health' -TimeoutSec 2; $r2=Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:3000/' -TimeoutSec 2; if ($r1.StatusCode -eq 200 -and $r2.StatusCode -eq 200) { exit 0 } } catch {}; Start-Sleep -Seconds 2 }; exit 1"
 if errorlevel 1 (
     echo [WARNING] One or both local windows are still starting or encountered an error.
     echo           Check the opened Backend and Frontend windows.
