@@ -259,3 +259,9 @@ def test_run_bat_generates_and_repairs_valid_env_docker(tmp_path: Path) -> None:
         cwd=REPO_ROOT,
     )
     assert cfg.returncode == 0, cfg.stderr
+
+
+def test_docker_seed_demo_points_to_existing_catalog_seed_dir() -> None:
+    seed_script = (BACKEND_DIR / "scripts" / "docker_seed_demo.py").read_text(encoding="utf-8")
+    assert '"content_seeds" / "data_analyst"' in seed_script
+    assert (BACKEND_DIR / "content_seeds" / "data_analyst" / "skills_v1.json").is_file()

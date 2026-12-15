@@ -39,7 +39,7 @@ def _post_migrate(migration_database_url: str) -> None:
     try:
         counts = sync_catalog_to_db(
             engine,
-            seed_dir=BACKEND_DIR / "content_seeds",
+            seed_dir=BACKEND_DIR / "content_seeds" / "data_analyst",
             verify_postgres=True,
         )
         with engine.begin() as conn:
