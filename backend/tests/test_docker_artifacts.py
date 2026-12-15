@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -217,13 +218,20 @@ def test_launchers_prereq_script_and_setup_card_for_8gb_laptop() -> None:
 def test_run_bat_generates_and_repairs_valid_env_docker(tmp_path: Path) -> None:
     run_bat_text = (REPO_ROOT / "run.bat").read_text(encoding="utf-8")
     match = re.search(
-        r":ensure_env_file\r?\n(powershell [^\r\n]+)",
+        r":ensure_env_file\r?\n((?:powershell|%PS_CMD%) [^\r\n]+)",
         run_bat_text,
     )
     assert match is not None, ":ensure_env_file command missing in run.bat"
     ps_cmd = match.group(1)
     bat_file = tmp_path / "test_ensure.bat"
-    bat_file.write_text(f"@echo off\r\ncd /d \"%~dp0\"\r\n{ps_cmd}\r\n", encoding="utf-8")
+    bat_file.write_text(
+        "@echo off\r\n"
+        'cd /d "%~dp0"\r\n'
+        'set "PATH=%SystemRoot%\\System32\\WindowsPowerShell\\v1.0;%SystemRoot%\\System32;%PATH%"\r\n'
+        'set "PS_CMD=powershell.exe"\r\n'
+        f"{ps_cmd}\r\n",
+        encoding="utf-8",
+    )
 
     env_file = tmp_path / ".env.docker"
 
@@ -292,6 +300,29 @@ def test_fresh_env_resets_stale_prepai_demo_volume() -> None:
     assert "prepai-demo_prepai_pgdata" in run_bat
     assert "docker compose -p prepai-demo down -v" in run_bat
     assert 'if not exist "docker-compose.yml"' in run_bat
+    assert "WindowsPowerShell\\v1.0" in run_bat
     assert "prepai-demo_prepai_pgdata" in run_sh
     assert "docker compose -p prepai-demo down -v" in run_sh
     assert 'if [[ ! -f "docker-compose.yml" ]]' in run_sh
+
+
+def test_run_bat_check_works_when_powershell_missing_from_path(tmp_path: Path) -> None:
+    # Simulate another Windows laptop whose PATH lacks WindowsPowerShell\v1.0 and System32.
+    stripped_env = {
+        k: v
+        for k, v in os.environ.items()
+        if k.upper() != "PATH"
+    }
+    stripped_env["PATH"] = str(tmp_path)
+    stripped_env["PREPAI_LAUNCHER_HEADLESS"] = "1"
+    res = subprocess.run(
+        [str(Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "cmd.exe"), "/c", str(REPO_ROOT / "run.bat"), "check"],
+        cwd=str(REPO_ROOT),
+        env=stripped_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert "is not recognized" not in res.stderr
+    assert "CPU Virtualization..." in res.stdout
+    assert "Summary:" in res.stdout

@@ -2,6 +2,20 @@
 setlocal EnableExtensions
 cd /d "%~dp0"
 
+set "PATH=%SystemRoot%\System32\WindowsPowerShell\v1.0;%SystemRoot%\System32;%ProgramFiles%\Docker\Docker\resources\bin;%ProgramFiles%\PowerShell\7;%PATH%"
+
+set "PS_CMD="
+if exist "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" set "PS_CMD=powershell.exe"
+if not defined PS_CMD (
+    where powershell.exe >nul 2>&1
+    if not errorlevel 1 set "PS_CMD=powershell.exe"
+)
+if not defined PS_CMD (
+    where pwsh.exe >nul 2>&1
+    if not errorlevel 1 set "PS_CMD=pwsh.exe"
+)
+if not defined PS_CMD goto :err_no_powershell
+
 if not exist "docker-compose.yml" (
     echo [ERROR] docker-compose.yml was not found in this folder:
     echo         %CD%
@@ -26,18 +40,25 @@ echo ===========================================================================
 echo.
 
 where docker >nul 2>&1
-if errorlevel 1 goto :err_no_docker
+if errorlevel 1 goto :err_no_powershell
+echo [ERROR] PowerShell was not found ^(checked WindowsPowerShell\v1.0 and pwsh.exe^).
+echo         Enable Windows PowerShell or install PowerShell 7 ^(winget install Microsoft.PowerShell^).
+echo.
+if not "%PREPAI_LAUNCHER_HEADLESS%"=="1" pause
+exit /b 1
+
+:err_no_docker
 
 docker info >nul 2>&1
 if errorlevel 1 goto :err_docker_stopped
 
-for /f "usebackq delims=" %%T in (`powershell -NoProfile -Command "[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()"`) do set "LAUNCH_START=%%T"
+for /f "usebackq delims=" %%T in (`%PS_CMD% -NoProfile -Command "[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()"`) do set "LAUNCH_START=%%T"
 
 echo [1/6] Checking system RAM, WSL2 config, and local services...
-powershell -NoProfile -Command "$os=Get-CimInstance Win32_OperatingSystem; $freeMB=[math]::Round($os.FreePhysicalMemory / 1024); $totalGB=[math]::Round($os.TotalVisibleMemorySize / 1048576, 2); Write-Host ('      Free physical RAM: ' + $freeMB + ' MB / ' + $totalGB + ' GB total'); if ($freeMB -lt 3072) { Write-Host ('[WARNING] Free RAM is below 3 GB (' + $freeMB + ' MB). Close unused apps/browsers so Windows stays responsive.') }; $wslCfg=Join-Path $env:USERPROFILE '.wslconfig'; if (-not (Test-Path $wslCfg)) { Write-Host '[TIP] 8 GB laptops: create %USERPROFILE%\.wslconfig with memory=4GB while building and memory=3GB while running (see README).' }; $pg=@(Get-Service postgresql-x64-* -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq 'Running' }); if ($pg.Count -gt 0) { Write-Host ('[INFO] Local Windows PostgreSQL running: ' + (($pg.Name) -join ', ') + ' (uses extra RAM; Docker DB stays isolated internally).') }"
+%PS_CMD% -NoProfile -Command "$os=Get-CimInstance Win32_OperatingSystem; $freeMB=[math]::Round($os.FreePhysicalMemory / 1024); $totalGB=[math]::Round($os.TotalVisibleMemorySize / 1048576, 2); Write-Host ('      Free physical RAM: ' + $freeMB + ' MB / ' + $totalGB + ' GB total'); if ($freeMB -lt 3072) { Write-Host ('[WARNING] Free RAM is below 3 GB (' + $freeMB + ' MB). Close unused apps/browsers so Windows stays responsive.') }; $wslCfg=Join-Path $env:USERPROFILE '.wslconfig'; if (-not (Test-Path $wslCfg)) { Write-Host '[TIP] 8 GB laptops: create %USERPROFILE%\.wslconfig with memory=4GB while building and memory=3GB while running (see README).' }; $pg=@(Get-Service postgresql-x64-* -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq 'Running' }); if ($pg.Count -gt 0) { Write-Host ('[INFO] Local Windows PostgreSQL running: ' + (($pg.Name) -join ', ') + ' (uses extra RAM; Docker DB stays isolated internally).') }"
 
 set "STACK_ALREADY_UP=0"
-for /f "usebackq delims=" %%C in (`powershell -NoProfile -Command "$names=@(docker ps --filter 'label=com.docker.compose.project=prepai-demo' --filter 'status=running' --format '{{.Names}}' 2>$null); if (($names | Where-Object { $_ -like '*backend*' }) -and ($names | Where-Object { $_ -like '*frontend*' })) { '1' } else { '0' }"`) do set "STACK_ALREADY_UP=%%C"
+for /f "usebackq delims=" %%C in (`%PS_CMD% -NoProfile -Command "$names=@(docker ps --filter 'label=com.docker.compose.project=prepai-demo' --filter 'status=running' --format '{{.Names}}' 2>$null); if (($names | Where-Object { $_ -like '*backend*' }) -and ($names | Where-Object { $_ -like '*frontend*' })) { '1' } else { '0' }"`) do set "STACK_ALREADY_UP=%%C"
 
 if "%STACK_ALREADY_UP%"=="1" (
     echo [INFO] PrepAI containers are already running. Checking health and credentials...
@@ -45,7 +66,7 @@ if "%STACK_ALREADY_UP%"=="1" (
 )
 
 echo [2/6] Checking ports 3000 and 8000...
-powershell -NoProfile -Command "$ports=@(3000,8000); $hits=@(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object { $ports -contains $_.LocalPort } | Select-Object LocalPort, OwningProcess -Unique); if ($hits.Count -gt 0) { $msgs=foreach($h in $hits){ $pname=(Get-Process -Id $h.OwningProcess -ErrorAction SilentlyContinue).ProcessName; 'port ' + $h.LocalPort + ' in use by PID ' + $h.OwningProcess + ' [' + $pname + ']' }; Write-Host '[ERROR] Required port(s) already in use:'; Write-Host ('        ' + ($msgs -join '; ')); exit 1 }"
+%PS_CMD% -NoProfile -Command "$ports=@(3000,8000); $hits=@(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object { $ports -contains $_.LocalPort } | Select-Object LocalPort, OwningProcess -Unique); if ($hits.Count -gt 0) { $msgs=foreach($h in $hits){ $pname=(Get-Process -Id $h.OwningProcess -ErrorAction SilentlyContinue).ProcessName; 'port ' + $h.LocalPort + ' in use by PID ' + $h.OwningProcess + ' [' + $pname + ']' }; Write-Host '[ERROR] Required port(s) already in use:'; Write-Host ('        ' + ($msgs -join '; ')); exit 1 }"
 if errorlevel 1 goto :err_port_in_use
 
 :ensure_env
@@ -84,7 +105,7 @@ if errorlevel 1 goto :err_compose_fail
 
 :wait_health
 echo [6/6] Waiting for services to pass healthchecks ^(timeout 90s^)...
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $deadline=(Get-Date).AddSeconds(90); while ((Get-Date) -lt $deadline) { try { $r1=Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:8000/api/v1/health' -TimeoutSec 3; $r2=Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:3000/' -TimeoutSec 3; if ($r1.StatusCode -eq 200 -and $r2.StatusCode -eq 200) { exit 0 } } catch {}; Start-Sleep -Seconds 2 }; Write-Error 'Timed out waiting for PrepAI healthchecks.'; exit 1"
+%PS_CMD% -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $deadline=(Get-Date).AddSeconds(90); while ((Get-Date) -lt $deadline) { try { $r1=Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:8000/api/v1/health' -TimeoutSec 3; $r2=Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:3000/' -TimeoutSec 3; if ($r1.StatusCode -eq 200 -and $r2.StatusCode -eq 200) { exit 0 } } catch {}; Start-Sleep -Seconds 2 }; Write-Error 'Timed out waiting for PrepAI healthchecks.'; exit 1"
 if errorlevel 1 goto :err_health_timeout
 
 if "%STACK_ALREADY_UP%"=="1" (
@@ -94,11 +115,11 @@ if "%STACK_ALREADY_UP%"=="1" (
 )
 if errorlevel 1 goto :err_seed_fail
 
-for /f "usebackq delims=" %%T in (`powershell -NoProfile -Command "[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()"`) do set "LAUNCH_END=%%T"
+for /f "usebackq delims=" %%T in (`%PS_CMD% -NoProfile -Command "[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()"`) do set "LAUNCH_END=%%T"
 set /a LAUNCH_ELAPSED=LAUNCH_END - LAUNCH_START
 
 echo Live container memory usage:
-powershell -NoProfile -Command "$ids=@(docker ps --filter 'label=com.docker.compose.project=prepai-demo' -q 2>$null); if ($ids) { docker stats --no-stream --format 'table {{.Name}}\t{{.MemUsage}}\t{{.MemPerc}}\t{{.CPUPerc}}' $ids }"
+%PS_CMD% -NoProfile -Command "$ids=@(docker ps --filter 'label=com.docker.compose.project=prepai-demo' -q 2>$null); if ($ids) { docker stats --no-stream --format 'table {{.Name}}\t{{.MemUsage}}\t{{.MemPerc}}\t{{.CPUPerc}}' $ids }"
 echo.
 echo [8 GB RAM REMINDER] Close unused background apps and keep ONLY ONE browser
 echo                     window open during the demo so Windows stays responsive.
@@ -122,12 +143,19 @@ echo   PrepAI - Rebuild Docker Images Sequentially ^(8 GB RAM Safe^)
 echo ============================================================================
 echo.
 where docker >nul 2>&1
-if errorlevel 1 goto :err_no_docker
+if errorlevel 1 goto :err_no_powershell
+echo [ERROR] PowerShell was not found ^(checked WindowsPowerShell\v1.0 and pwsh.exe^).
+echo         Enable Windows PowerShell or install PowerShell 7 ^(winget install Microsoft.PowerShell^).
+echo.
+if not "%PREPAI_LAUNCHER_HEADLESS%"=="1" pause
+exit /b 1
+
+:err_no_docker
 docker info >nul 2>&1
 if errorlevel 1 goto :err_docker_stopped
 call :ensure_env_file
 if errorlevel 1 goto :err_env_gen
-for /f "usebackq delims=" %%T in (`powershell -NoProfile -Command "[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()"`) do set "BUILD_START=%%T"
+for /f "usebackq delims=" %%T in (`%PS_CMD% -NoProfile -Command "[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()"`) do set "BUILD_START=%%T"
 docker compose --env-file .env.docker pull postgres
 echo [1/2] Building backend image...
 call :build_one backend
@@ -135,7 +163,7 @@ if errorlevel 1 goto :err_compose_fail
 echo [2/2] Building frontend image...
 call :build_one frontend
 if errorlevel 1 goto :err_compose_fail
-for /f "usebackq delims=" %%T in (`powershell -NoProfile -Command "[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()"`) do set "BUILD_END=%%T"
+for /f "usebackq delims=" %%T in (`%PS_CMD% -NoProfile -Command "[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()"`) do set "BUILD_END=%%T"
 set /a BUILD_ELAPSED=BUILD_END - BUILD_START
 echo.
 echo Build completed in %BUILD_ELAPSED%s.
@@ -189,7 +217,7 @@ if exist ".env.docker" (
     docker compose -p prepai-demo ps -a
 )
 echo.
-powershell -NoProfile -Command "$ids=@(docker ps --filter 'label=com.docker.compose.project=prepai-demo' -q 2>$null); if ($ids) { docker stats --no-stream --format 'table {{.Name}}\t{{.CPUPerc}}\t{{.MemUsage}}\t{{.MemPerc}}' $ids } else { Write-Host 'No running prepai-demo containers.' }; foreach ($u in @('http://127.0.0.1:8000/api/v1/health','http://127.0.0.1:3000/')) { try { $r=Invoke-WebRequest -UseBasicParsing -Uri $u -TimeoutSec 3; Write-Host ('  ' + $u + ' -> HTTP ' + $r.StatusCode) } catch { Write-Host ('  ' + $u + ' -> UNREACHABLE') } }"
+%PS_CMD% -NoProfile -Command "$ids=@(docker ps --filter 'label=com.docker.compose.project=prepai-demo' -q 2>$null); if ($ids) { docker stats --no-stream --format 'table {{.Name}}\t{{.CPUPerc}}\t{{.MemUsage}}\t{{.MemPerc}}' $ids } else { Write-Host 'No running prepai-demo containers.' }; foreach ($u in @('http://127.0.0.1:8000/api/v1/health','http://127.0.0.1:3000/')) { try { $r=Invoke-WebRequest -UseBasicParsing -Uri $u -TimeoutSec 3; Write-Host ('  ' + $u + ' -> HTTP ' + $r.StatusCode) } catch { Write-Host ('  ' + $u + ' -> UNREACHABLE') } }"
 if not "%PREPAI_LAUNCHER_HEADLESS%"=="1" pause
 exit /b 0
 
@@ -198,7 +226,7 @@ echo ===========================================================================
 echo   PrepAI - Windows Prerequisites Check ^(8 GB RAM Demo Machine^)
 echo ============================================================================
 echo.
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$blockers = 0; $warnings = 0; $repoDrive = (Get-Location).Drive.Name + ':'; Write-Host '[1/6] CPU Virtualization...'; $cs = Get-CimInstance Win32_ComputerSystem; $cpus = @(Get-CimInstance Win32_Processor); $virtFw = @($cpus | Where-Object { $_.VirtualizationFirmwareEnabled -eq $true }).Count -gt 0; if ($cs.HypervisorPresent -or $virtFw) { Write-Host '  [OK] Hardware virtualization / hypervisor is active.' } else { $blockers++; Write-Host '  [BLOCKER] Hardware virtualization looks disabled in BIOS/UEFI. Enable Intel VT-x or AMD-V / SVM and restart Windows.' }; Write-Host '[2/6] WSL2 and .wslconfig...'; $env:WSL_UTF8 = '1'; $wslCmd = Get-Command wsl.exe -ErrorAction SilentlyContinue; if (-not $wslCmd) { $blockers++; Write-Host '  [BLOCKER] WSL is not installed. Run wsl --install in Administrator PowerShell and reboot.' } else { $wslOut = (& wsl.exe --status 2>&1 | Out-String).Trim(); if ($LASTEXITCODE -eq 0 -and $wslOut -match '2') { Write-Host '  [OK] WSL2 is installed.' } elseif ($LASTEXITCODE -eq 0) { $warnings++; Write-Host '  [WARNING] WSL responded, but version 2 was not confirmed. Run: wsl --set-default-version 2' } else { $blockers++; Write-Host '  [BLOCKER] WSL2 is not ready yet. Run wsl --install in Administrator PowerShell and reboot.' } }; $wslCfg = Join-Path $env:USERPROFILE '.wslconfig'; if (Test-Path $wslCfg) { $memLine = Get-Content $wslCfg -ErrorAction SilentlyContinue | Where-Object { $_ -match '^\s*memory\s*=' } | Select-Object -First 1; Write-Host ('  [INFO] Found .wslconfig (' + ([string]$memLine).Trim() + '). Recommended on 8 GB laptop: memory=4GB while building, memory=3GB while running.') } else { $warnings++; Write-Host '  [WARNING] No .wslconfig found in your user profile. On an 8 GB laptop, cap WSL2 to memory=4GB during build and memory=3GB while running, then run wsl --shutdown.' }; Write-Host '[3/6] Docker Desktop...'; $dockerCmd = Get-Command docker -ErrorAction SilentlyContinue; $desktopExe = 'C:\Program Files\Docker\Docker\Docker Desktop.exe'; if (-not $dockerCmd -and -not (Test-Path $desktopExe)) { $blockers++; Write-Host '  [BLOCKER] Docker Desktop is not installed. Download it from https://www.docker.com/products/docker-desktop/.' } else { docker info *> $null; if ($LASTEXITCODE -eq 0) { Write-Host '  [OK] Docker Desktop is installed and running.' } else { $blockers++; Write-Host '  [BLOCKER] Docker Desktop is installed but not running. Open Docker Desktop and wait until it says Engine running.' } }; Write-Host '[4/6] Free RAM and Disk Space...'; $os = Get-CimInstance Win32_OperatingSystem; $freeMB = [math]::Round($os.FreePhysicalMemory / 1024); $totalGB = [math]::Round($os.TotalVisibleMemorySize / 1048576, 2); if ($freeMB -lt 3072) { $warnings++; Write-Host ('  [WARNING] Free RAM is ' + $freeMB + ' MB (< 3 GB) out of ' + $totalGB + ' GB total. Close browsers, VS Code, and unused apps before building or starting PrepAI.') } else { Write-Host ('  [OK] Free RAM: ' + $freeMB + ' MB / ' + $totalGB + ' GB total.') }; $drives = @($env:SystemDrive, $repoDrive) | Select-Object -Unique; foreach ($d in $drives) { $letter = $d.TrimEnd(':'); $drv = Get-PSDrive -Name $letter -ErrorAction SilentlyContinue; if ($drv) { $freeGB = [math]::Round($drv.Free / 1GB, 2); if ($freeGB -lt 5) { $warnings++; Write-Host ('  [WARNING] Drive ' + $d + ' has only ' + $freeGB + ' GB free. Keep at least 4-5 GB free for Docker images and DB data.') } else { Write-Host ('  [OK] Drive ' + $d + ' free space: ' + $freeGB + ' GB.') } } }; Write-Host '[5/6] Port Conflicts (3000, 8000, 5432, 5433)...'; $dockerRunning = @(); if ($dockerCmd) { $dockerRunning = @(docker ps --filter 'label=com.docker.compose.project=prepai-demo' --filter 'status=running' --format '{{.Names}}' 2>$null) }; foreach ($p in @(3000, 8000, 5432, 5433)) { $conns = @(Get-NetTCPConnection -LocalPort $p -State Listen -ErrorAction SilentlyContinue | Select-Object OwningProcess -Unique); if ($conns.Count -eq 0) { Write-Host ('  [OK] Port ' + $p + ' is free.') } else { $owners = foreach ($c in $conns) { $pn = (Get-Process -Id $c.OwningProcess -ErrorAction SilentlyContinue).ProcessName; 'PID ' + $c.OwningProcess + ' [' + $pn + ']' }; $ownerText = $owners -join ', '; if (($p -eq 3000 -or $p -eq 8000) -and $dockerRunning.Count -gt 0) { Write-Host ('  [INFO] Port ' + $p + ' is used by ' + $ownerText + ' (Docker PrepAI containers are running).') } elseif ($p -eq 3000 -or $p -eq 8000) { $warnings++; Write-Host ('  [WARNING] Port ' + $p + ' is occupied by ' + $ownerText + '. Stop that process or run: run.bat stop') } else { Write-Host ('  [INFO] Port ' + $p + ' is used by ' + $ownerText + ' (local PostgreSQL). Docker Postgres is internal and will not collide, though stopping unused local DB services saves RAM.') } } }; Write-Host '[6/6] Local PostgreSQL Services...'; $pgSvcs = @(Get-Service -Name 'postgresql*' -ErrorAction SilentlyContinue); if ($pgSvcs.Count -eq 0) { Write-Host '  [INFO] No local Windows PostgreSQL service found.' } else { foreach ($s in $pgSvcs) { Write-Host ('  [INFO] Service ' + $s.Name + ': ' + $s.Status + ' (Startup: ' + $s.StartType + ')') }; if (@($pgSvcs | Where-Object { $_.Status -eq 'Running' }).Count -gt 0) { $warnings++; Write-Host '  [TIP] Local PostgreSQL uses host RAM even when idle. Stop unused local PostgreSQL services on an 8 GB laptop when running Docker.' } }; Write-Host ''; Write-Host ('Summary: ' + $blockers + ' blocker(s), ' + $warnings + ' warning(s).'); if ($blockers -gt 0) { exit 1 } else { exit 0 }"
+%PS_CMD% -NoProfile -ExecutionPolicy Bypass -Command "$blockers = 0; $warnings = 0; $repoDrive = (Get-Location).Drive.Name + ':'; Write-Host '[1/6] CPU Virtualization...'; $cs = Get-CimInstance Win32_ComputerSystem; $cpus = @(Get-CimInstance Win32_Processor); $virtFw = @($cpus | Where-Object { $_.VirtualizationFirmwareEnabled -eq $true }).Count -gt 0; if ($cs.HypervisorPresent -or $virtFw) { Write-Host '  [OK] Hardware virtualization / hypervisor is active.' } else { $blockers++; Write-Host '  [BLOCKER] Hardware virtualization looks disabled in BIOS/UEFI. Enable Intel VT-x or AMD-V / SVM and restart Windows.' }; Write-Host '[2/6] WSL2 and .wslconfig...'; $env:WSL_UTF8 = '1'; $wslCmd = Get-Command wsl.exe -ErrorAction SilentlyContinue; if (-not $wslCmd) { $blockers++; Write-Host '  [BLOCKER] WSL is not installed. Run wsl --install in Administrator PowerShell and reboot.' } else { $wslOut = (& wsl.exe --status 2>&1 | Out-String).Trim(); if ($LASTEXITCODE -eq 0 -and $wslOut -match '2') { Write-Host '  [OK] WSL2 is installed.' } elseif ($LASTEXITCODE -eq 0) { $warnings++; Write-Host '  [WARNING] WSL responded, but version 2 was not confirmed. Run: wsl --set-default-version 2' } else { $blockers++; Write-Host '  [BLOCKER] WSL2 is not ready yet. Run wsl --install in Administrator PowerShell and reboot.' } }; $wslCfg = Join-Path $env:USERPROFILE '.wslconfig'; if (Test-Path $wslCfg) { $memLine = Get-Content $wslCfg -ErrorAction SilentlyContinue | Where-Object { $_ -match '^\s*memory\s*=' } | Select-Object -First 1; Write-Host ('  [INFO] Found .wslconfig (' + ([string]$memLine).Trim() + '). Recommended on 8 GB laptop: memory=4GB while building, memory=3GB while running.') } else { $warnings++; Write-Host '  [WARNING] No .wslconfig found in your user profile. On an 8 GB laptop, cap WSL2 to memory=4GB during build and memory=3GB while running, then run wsl --shutdown.' }; Write-Host '[3/6] Docker Desktop...'; $dockerCmd = Get-Command docker -ErrorAction SilentlyContinue; $desktopExe = 'C:\Program Files\Docker\Docker\Docker Desktop.exe'; if (-not $dockerCmd -and -not (Test-Path $desktopExe)) { $blockers++; Write-Host '  [BLOCKER] Docker Desktop is not installed. Download it from https://www.docker.com/products/docker-desktop/.' } else { docker info *> $null; if ($LASTEXITCODE -eq 0) { Write-Host '  [OK] Docker Desktop is installed and running.' } else { $blockers++; Write-Host '  [BLOCKER] Docker Desktop is installed but not running. Open Docker Desktop and wait until it says Engine running.' } }; Write-Host '[4/6] Free RAM and Disk Space...'; $os = Get-CimInstance Win32_OperatingSystem; $freeMB = [math]::Round($os.FreePhysicalMemory / 1024); $totalGB = [math]::Round($os.TotalVisibleMemorySize / 1048576, 2); if ($freeMB -lt 3072) { $warnings++; Write-Host ('  [WARNING] Free RAM is ' + $freeMB + ' MB (< 3 GB) out of ' + $totalGB + ' GB total. Close browsers, VS Code, and unused apps before building or starting PrepAI.') } else { Write-Host ('  [OK] Free RAM: ' + $freeMB + ' MB / ' + $totalGB + ' GB total.') }; $drives = @($env:SystemDrive, $repoDrive) | Select-Object -Unique; foreach ($d in $drives) { $letter = $d.TrimEnd(':'); $drv = Get-PSDrive -Name $letter -ErrorAction SilentlyContinue; if ($drv) { $freeGB = [math]::Round($drv.Free / 1GB, 2); if ($freeGB -lt 5) { $warnings++; Write-Host ('  [WARNING] Drive ' + $d + ' has only ' + $freeGB + ' GB free. Keep at least 4-5 GB free for Docker images and DB data.') } else { Write-Host ('  [OK] Drive ' + $d + ' free space: ' + $freeGB + ' GB.') } } }; Write-Host '[5/6] Port Conflicts (3000, 8000, 5432, 5433)...'; $dockerRunning = @(); if ($dockerCmd) { $dockerRunning = @(docker ps --filter 'label=com.docker.compose.project=prepai-demo' --filter 'status=running' --format '{{.Names}}' 2>$null) }; foreach ($p in @(3000, 8000, 5432, 5433)) { $conns = @(Get-NetTCPConnection -LocalPort $p -State Listen -ErrorAction SilentlyContinue | Select-Object OwningProcess -Unique); if ($conns.Count -eq 0) { Write-Host ('  [OK] Port ' + $p + ' is free.') } else { $owners = foreach ($c in $conns) { $pn = (Get-Process -Id $c.OwningProcess -ErrorAction SilentlyContinue).ProcessName; 'PID ' + $c.OwningProcess + ' [' + $pn + ']' }; $ownerText = $owners -join ', '; if (($p -eq 3000 -or $p -eq 8000) -and $dockerRunning.Count -gt 0) { Write-Host ('  [INFO] Port ' + $p + ' is used by ' + $ownerText + ' (Docker PrepAI containers are running).') } elseif ($p -eq 3000 -or $p -eq 8000) { $warnings++; Write-Host ('  [WARNING] Port ' + $p + ' is occupied by ' + $ownerText + '. Stop that process or run: run.bat stop') } else { Write-Host ('  [INFO] Port ' + $p + ' is used by ' + $ownerText + ' (local PostgreSQL). Docker Postgres is internal and will not collide, though stopping unused local DB services saves RAM.') } } }; Write-Host '[6/6] Local PostgreSQL Services...'; $pgSvcs = @(Get-Service -Name 'postgresql*' -ErrorAction SilentlyContinue); if ($pgSvcs.Count -eq 0) { Write-Host '  [INFO] No local Windows PostgreSQL service found.' } else { foreach ($s in $pgSvcs) { Write-Host ('  [INFO] Service ' + $s.Name + ': ' + $s.Status + ' (Startup: ' + $s.StartType + ')') }; if (@($pgSvcs | Where-Object { $_.Status -eq 'Running' }).Count -gt 0) { $warnings++; Write-Host '  [TIP] Local PostgreSQL uses host RAM even when idle. Stop unused local PostgreSQL services on an 8 GB laptop when running Docker.' } }; Write-Host ''; Write-Host ('Summary: ' + $blockers + ' blocker(s), ' + $warnings + ' warning(s).'); if ($blockers -gt 0) { exit 1 } else { exit 0 }"
 set "CHECK_EXIT=%ERRORLEVEL%"
 if not "%PREPAI_LAUNCHER_HEADLESS%"=="1" pause
 exit /b %CHECK_EXIT%
@@ -213,7 +241,7 @@ echo   run.bat rebuild   Pre-build/rebuild backend and frontend images sequentia
 exit /b 0
 
 :ensure_env_file
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $p=Join-Path (Get-Location) '.env.docker'; $req=@('POSTGRES_PASSWORD','PREPAI_MIGRATOR_PASSWORD','PREPAI_APP_PASSWORD','PREPAI_PLATFORM_PASSWORD','JWT_SECRET_KEY','OTP_HMAC_SECRET'); $valid=$false; if (Test-Path $p) { $map=@{}; foreach ($ln in (Get-Content $p -ErrorAction SilentlyContinue)) { if ($ln -match '^\s*([A-Z0-9_]+)\s*=\s*([0-9A-Za-z]+)\s*$') { $map[$matches[1]]=$matches[2] } }; $valid=$true; foreach ($k in $req) { if (-not $map.ContainsKey($k) -or $map[$k].Length -lt 32) { $valid=$false; break } } }; if ($valid) { Write-Host '      Using existing .env.docker.'; exit 0 }; function Hex([int]$n){ $b=New-Object byte[] $n; $rng=[System.Security.Cryptography.RandomNumberGenerator]::Create(); try { $rng.GetBytes($b) } finally { $rng.Dispose() }; [System.BitConverter]::ToString($b).Replace('-','').ToLowerInvariant() }; $hadExisting=(Test-Path $p); $lines=[string[]]@('# Auto-generated local Docker demo secrets (never commit)'; ('POSTGRES_PASSWORD=' + (Hex 24)); ('PREPAI_MIGRATOR_PASSWORD=' + (Hex 24)); ('PREPAI_APP_PASSWORD=' + (Hex 24)); ('PREPAI_PLATFORM_PASSWORD=' + (Hex 24)); ('JWT_SECRET_KEY=' + (Hex 32)); ('OTP_HMAC_SECRET=' + (Hex 32))); [System.IO.File]::WriteAllLines($p, $lines, (New-Object System.Text.UTF8Encoding($false))); if ($hadExisting) { Write-Host '      Regenerated incomplete .env.docker (git-ignored; secrets kept off console).' } else { Write-Host '      Generated fresh .env.docker (git-ignored; secrets kept off console).' }; exit 2"
+%PS_CMD% -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $p=Join-Path (Get-Location) '.env.docker'; $req=@('POSTGRES_PASSWORD','PREPAI_MIGRATOR_PASSWORD','PREPAI_APP_PASSWORD','PREPAI_PLATFORM_PASSWORD','JWT_SECRET_KEY','OTP_HMAC_SECRET'); $valid=$false; if (Test-Path $p) { $map=@{}; foreach ($ln in (Get-Content $p -ErrorAction SilentlyContinue)) { if ($ln -match '^\s*([A-Z0-9_]+)\s*=\s*([0-9A-Za-z]+)\s*$') { $map[$matches[1]]=$matches[2] } }; $valid=$true; foreach ($k in $req) { if (-not $map.ContainsKey($k) -or $map[$k].Length -lt 32) { $valid=$false; break } } }; if ($valid) { Write-Host '      Using existing .env.docker.'; exit 0 }; function Hex([int]$n){ $b=New-Object byte[] $n; $rng=[System.Security.Cryptography.RandomNumberGenerator]::Create(); try { $rng.GetBytes($b) } finally { $rng.Dispose() }; [System.BitConverter]::ToString($b).Replace('-','').ToLowerInvariant() }; $hadExisting=(Test-Path $p); $lines=[string[]]@('# Auto-generated local Docker demo secrets (never commit)'; ('POSTGRES_PASSWORD=' + (Hex 24)); ('PREPAI_MIGRATOR_PASSWORD=' + (Hex 24)); ('PREPAI_APP_PASSWORD=' + (Hex 24)); ('PREPAI_PLATFORM_PASSWORD=' + (Hex 24)); ('JWT_SECRET_KEY=' + (Hex 32)); ('OTP_HMAC_SECRET=' + (Hex 32))); [System.IO.File]::WriteAllLines($p, $lines, (New-Object System.Text.UTF8Encoding($false))); if ($hadExisting) { Write-Host '      Regenerated incomplete .env.docker (git-ignored; secrets kept off console).' } else { Write-Host '      Generated fresh .env.docker (git-ignored; secrets kept off console).' }; exit 2"
 set "ENV_RC=%ERRORLEVEL%"
 if "%ENV_RC%"=="0" exit /b 0
 if not "%ENV_RC%"=="2" exit /b %ENV_RC%
@@ -228,7 +256,7 @@ exit /b 0
 set "SVC_NAME=%~1"
 set "B_LOG=%TEMP%\prepai-build-%SVC_NAME%.log"
 if exist "%B_LOG%" del /q "%B_LOG%" >nul 2>&1
-powershell -NoProfile -ExecutionPolicy Bypass -Command "& cmd /c 'docker compose --env-file .env.docker build %SVC_NAME% 2>&1' | Tee-Object -FilePath '%B_LOG%'; exit $LASTEXITCODE"
+%PS_CMD% -NoProfile -ExecutionPolicy Bypass -Command "& cmd /c 'docker compose --env-file .env.docker build %SVC_NAME% 2>&1' | Tee-Object -FilePath '%B_LOG%'; exit $LASTEXITCODE"
 set "B_RC=%ERRORLEVEL%"
 if "%B_RC%"=="0" (
     if exist "%B_LOG%" del /q "%B_LOG%" >nul 2>&1
@@ -236,7 +264,7 @@ if "%B_RC%"=="0" (
 )
 set "B_OOM=0"
 if "%B_RC%"=="137" set "B_OOM=1"
-for /f "usebackq delims=" %%H in (`powershell -NoProfile -Command "if (Test-Path '%B_LOG%') { $txt = Get-Content '%B_LOG%' -Raw -ErrorAction SilentlyContinue; if ($txt -match 'exit code:\s*137|\b137\b|Killed|out of memory|\bOOM\b|Allocation failed|JavaScript heap|Cannot allocate memory') { '1' } else { '0' } } else { '0' }"`) do set "B_OOM=%%H"
+for /f "usebackq delims=" %%H in (`%PS_CMD% -NoProfile -Command "if (Test-Path '%B_LOG%') { $txt = Get-Content '%B_LOG%' -Raw -ErrorAction SilentlyContinue; if ($txt -match 'exit code:\s*137|\b137\b|Killed|out of memory|\bOOM\b|Allocation failed|JavaScript heap|Cannot allocate memory') { '1' } else { '0' } } else { '0' }"`) do set "B_OOM=%%H"
 if exist "%B_LOG%" del /q "%B_LOG%" >nul 2>&1
 if "%B_OOM%"=="1" (
     echo.
@@ -256,6 +284,13 @@ if "%B_OOM%"=="1" (
     echo [ERROR] Build of %SVC_NAME% failed with exit code %B_RC%.
 )
 exit /b %B_RC%
+
+:err_no_powershell
+echo [ERROR] PowerShell was not found ^(checked WindowsPowerShell\v1.0 and pwsh.exe^).
+echo         Enable Windows PowerShell or install PowerShell 7 ^(winget install Microsoft.PowerShell^).
+echo.
+if not "%PREPAI_LAUNCHER_HEADLESS%"=="1" pause
+exit /b 1
 
 :err_no_docker
 echo [ERROR] Docker Desktop is not installed or not added to PATH.
