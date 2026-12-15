@@ -1,0 +1,193 @@
+/* Isolated Concept Preview design tokens (light + dark theme + reduced-motion support).
+ * Scoped under .preview-root so existing app styling remains untouched.
+ */
+
+.preview-root {
+  --pv-bg: #f5f7fb;
+  --pv-surface: #ffffff;
+  --pv-surface-2: #f1f5f9;
+  --pv-surface-elevated: #ffffff;
+  --pv-border: #dbe3ee;
+  --pv-border-strong: #94a3b8;
+  --pv-text: #0f172a;
+  --pv-text-muted: #475569;
+  --pv-text-subtle: #64748b;
+
+  /* Confident accent (deep indigo / cobalt) */
+  --pv-accent: #4338ca;
+  --pv-accent-hover: #3730a3;
+  --pv-accent-soft: #eef2ff;
+  --pv-accent-text: #312e81;
+
+  /* Semantic colours */
+  --pv-success: #047857;
+  --pv-success-soft: #ecfdf5;
+  --pv-success-border: #6ee7b7;
+
+  --pv-warning: #b45309;
+  --pv-warning-soft: #fffbeb;
+  --pv-warning-border: #fcd34d;
+
+  --pv-danger: #b91c1c;
+  --pv-danger-soft: #fef2f2;
+  --pv-danger-border: #fca5a5;
+
+  --pv-info: #0369a1;
+  --pv-info-soft: #f0f9ff;
+  --pv-info-border: #7dd3fc;
+
+  /* Spacing scale (4/8 base) */
+  --pv-space-1: 4px;
+  --pv-space-2: 8px;
+  --pv-space-3: 12px;
+  --pv-space-4: 16px;
+  --pv-space-5: 20px;
+  --pv-space-6: 24px;
+  --pv-space-8: 32px;
+
+  /* Radii & soft layered shadows */
+  --pv-radius-sm: 6px;
+  --pv-radius-md: 10px;
+  --pv-radius-lg: 14px;
+  --pv-shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05), 0 1px 1px rgba(15, 23, 42, 0.03);
+  --pv-shadow-md: 0 6px 18px -4px rgba(15, 23, 42, 0.08), 0 2px 6px -1px rgba(15, 23, 42, 0.04);
+
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  background-color: var(--pv-bg);
+  color: var(--pv-text);
+}
+
+@media (prefers-color-scheme: dark) {
+  .preview-root[data-theme="system"] {
+    --pv-bg: #0b1120;
+    --pv-surface: #111827;
+    --pv-surface-2: #1e293b;
+    --pv-surface-elevated: #172033;
+    --pv-border: #263348;
+    --pv-border-strong: #475569;
+    --pv-text: #f1f5f9;
+    --pv-text-muted: #cbd5e1;
+    --pv-text-subtle: #94a3b8;
+
+    --pv-accent: #818cf8;
+    --pv-accent-hover: #6366f1;
+    --pv-accent-soft: rgba(99, 102, 241, 0.16);
+    --pv-accent-text: #c7d2fe;
+
+    --pv-success: #34d399;
+    --pv-success-soft: rgba(16, 185, 129, 0.14);
+    --pv-success-border: rgba(52, 211, 153, 0.35);
+
+    --pv-warning: #fbbf24;
+    --pv-warning-soft: rgba(245, 158, 11, 0.14);
+    --pv-warning-border: rgba(251, 191, 36, 0.35);
+
+    --pv-danger: #f87171;
+    --pv-danger-soft: rgba(239, 68, 68, 0.14);
+    --pv-danger-border: rgba(248, 113, 113, 0.35);
+
+    --pv-info: #38bdf8;
+    --pv-info-soft: rgba(14, 165, 233, 0.14);
+    --pv-info-border: rgba(56, 189, 248, 0.35);
+
+    --pv-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
+    --pv-shadow-md: 0 8px 24px -4px rgba(0, 0, 0, 0.45);
+  }
+}
+
+.preview-root[data-theme="dark"] {
+  --pv-bg: #0b1120;
+  --pv-surface: #111827;
+  --pv-surface-2: #1e293b;
+  --pv-surface-elevated: #172033;
+  --pv-border: #263348;
+  --pv-border-strong: #475569;
+  --pv-text: #f1f5f9;
+  --pv-text-muted: #cbd5e1;
+  --pv-text-subtle: #94a3b8;
+
+  --pv-accent: #818cf8;
+  --pv-accent-hover: #6366f1;
+  --pv-accent-soft: rgba(99, 102, 241, 0.16);
+  --pv-accent-text: #c7d2fe;
+
+  --pv-success: #34d399;
+  --pv-success-soft: rgba(16, 185, 129, 0.14);
+  --pv-success-border: rgba(52, 211, 153, 0.35);
+
+  --pv-warning: #fbbf24;
+  --pv-warning-soft: rgba(245, 158, 11, 0.14);
+  --pv-warning-border: rgba(251, 191, 36, 0.35);
+
+  --pv-danger: #f87171;
+  --pv-danger-soft: rgba(239, 68, 68, 0.14);
+  --pv-danger-border: rgba(248, 113, 113, 0.35);
+
+  --pv-info: #38bdf8;
+  --pv-info-soft: rgba(14, 165, 233, 0.14);
+  --pv-info-border: rgba(56, 189, 248, 0.35);
+
+  --pv-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --pv-shadow-md: 0 8px 24px -4px rgba(0, 0, 0, 0.45);
+}
+
+.preview-root :where(a, button, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--pv-accent);
+  outline-offset: 2px;
+}
+
+.preview-card {
+  background-color: var(--pv-surface);
+  border: 1px solid var(--pv-border);
+  border-radius: var(--pv-radius-lg);
+  box-shadow: var(--pv-shadow-sm);
+}
+
+.preview-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+}
+
+@keyframes pv-pulse-ring {
+  0% {
+    transform: scale(0.95);
+    opacity: 0.7;
+  }
+  70% {
+    transform: scale(1.22);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.22);
+    opacity: 0;
+  }
+}
+
+@keyframes pv-wave {
+  0%,
+  100% {
+    transform: scaleY(0.35);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.pv-mic-pulse {
+  animation: pv-pulse-ring 1.5s cubic-bezier(0.24, 0, 0.38, 1) infinite;
+}
+
+.pv-wave-bar {
+  animation: pv-wave 0.9s ease-in-out infinite;
+  transform-origin: bottom;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .preview-root *,
+  .preview-root *::before,
+  .preview-root *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}

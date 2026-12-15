@@ -88,6 +88,12 @@ export default function HomePage() {
             </span>
           </div>
           <Link
+            href="/preview"
+            className="rounded-lg border border-indigo-300 bg-indigo-50 px-3.5 py-2 text-xs font-semibold text-indigo-800 hover:bg-indigo-100"
+          >
+            Concept Preview
+          </Link>
+          <Link
             href="/login"
             className="rounded-lg bg-blue-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-800"
           >
