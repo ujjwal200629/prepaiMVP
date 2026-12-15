@@ -537,7 +537,7 @@ export default function PreviewVideoInterviewPage() {
               ) : (
                 <div className="text-center text-white/80">
                   <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-indigo-600/80 text-base font-bold">
-                    NS
+                    ND
                   </div>
                   <p className="mt-2 text-xs">{STUDENT_PROFILE.name}</p>
                 </div>
@@ -628,7 +628,7 @@ export default function PreviewVideoInterviewPage() {
                   <video ref={pipVideoRef} autoPlay muted playsInline className="h-full w-full object-cover" />
                 ) : (
                   <div className="flex h-full w-full items-center justify-center text-xs font-bold text-white/80">
-                    NS
+                    ND
                   </div>
                 )}
               </div>

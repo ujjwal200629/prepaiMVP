@@ -15,10 +15,10 @@ export const STUDENT_NAV_ITEMS: StudentNavItem[] = [
 ];
 
 export const STUDENT_PROFILE = {
-  name: "Nandini Singh",
+  name: "Nandini Dwivedi",
   firstName: "Nandini",
   track: "Data Analyst",
-  degree: "3rd year B.Sc. Computer Science",
+  degree: "Final year B.Tech IT",
   universityPlain: "Chaudhary Charan Singh University (sample)",
 } as const;
 

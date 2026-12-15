@@ -28,7 +28,7 @@ export default function PrivatePreviewIndexPage() {
         </div>
       </GlassCard>
 
-      <GlassCard title="Student Prototype Routes (Nandini Singh · Data Analyst)">
+      <GlassCard title="Student Prototype Routes (Nandini Dwivedi · Data Analyst)">
         <div className="grid gap-3 sm:grid-cols-3">
           {STUDENT_NAV_ITEMS.map((item) => (
             <Link

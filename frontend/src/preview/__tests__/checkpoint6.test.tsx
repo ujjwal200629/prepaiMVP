@@ -44,7 +44,8 @@ describe("Checkpoint 6: Polish & Honesty Guardrails Across All 7 Student Routes"
       const { container, unmount } = render(<PreviewLayout>{route.element}</PreviewLayout>);
       const text = container.textContent ?? "";
       expect(text, `${route.name} should show Prototype · sample data`).toContain("Prototype · sample data");
-      expect(text, `${route.name} should reference Nandini Singh`).toContain("Nandini Singh");
+      expect(text, `${route.name} should reference Nandini Dwivedi`).toContain("Nandini Dwivedi");
+      expect(text, `${route.name} should reference Final year B.Tech IT`).toContain("Final year B.Tech IT");
       for (const pat of FORBIDDEN_PATTERNS) {
         expect(text, `${route.name} unexpectedly matched ${pat}`).not.toMatch(pat);
       }

@@ -62,7 +62,7 @@ export function PreviewStateProvider({ children }: { children: ReactNode }) {
   });
   const [projectMilestones, setProjectMilestones] = useState<Record<string, boolean>>(INITIAL_MILESTONES);
   const [projectRepoUrl, setProjectRepoUrl] = useState(
-    "https://github.com/nandini-singh-sample/supply-chain-returns-sql",
+    "https://github.com/nandini-dwivedi-sample/supply-chain-returns-sql",
   );
   const [passportPrefs, setPassportPrefs] = useState<PassportSharePrefs>({
     verifiedSkills: true,

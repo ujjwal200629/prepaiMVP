@@ -10,7 +10,7 @@ vi.mock("next/navigation", () => ({
 }));
 
 describe("Checkpoint 1: Glassmorphism Shell, Home & Hidden Founder Index", () => {
-  it("renders Nandini Singh student Home cleanly without removed concept banners/roles", () => {
+  it("renders Nandini Dwivedi student Home cleanly without removed concept banners/roles", () => {
     render(
       <PreviewLayout>
         <PreviewHomePage />
