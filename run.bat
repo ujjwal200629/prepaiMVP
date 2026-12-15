@@ -2,6 +2,15 @@
 setlocal EnableExtensions
 cd /d "%~dp0"
 
+if not exist "docker-compose.yml" (
+    echo [ERROR] docker-compose.yml was not found in this folder:
+    echo         %CD%
+    echo         Make sure you EXTRACT the full ZIP folder first and do not move run.bat out of it.
+    echo.
+    if not "%PREPAI_LAUNCHER_HEADLESS%"=="1" pause
+    exit /b 1
+)
+
 set "ACTION=%~1"
 if /I "%ACTION%"=="stop" goto :cmd_stop
 if /I "%ACTION%"=="status" goto :cmd_status

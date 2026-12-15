@@ -273,5 +273,7 @@ def test_fresh_env_resets_stale_prepai_demo_volume() -> None:
     run_sh = (REPO_ROOT / "run.sh").read_text(encoding="utf-8")
     assert "prepai-demo_prepai_pgdata" in run_bat
     assert "docker compose -p prepai-demo down -v" in run_bat
+    assert 'if not exist "docker-compose.yml"' in run_bat
     assert "prepai-demo_prepai_pgdata" in run_sh
     assert "docker compose -p prepai-demo down -v" in run_sh
+    assert 'if [[ ! -f "docker-compose.yml" ]]' in run_sh
