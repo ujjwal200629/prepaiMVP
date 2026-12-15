@@ -218,7 +218,7 @@ def test_launchers_prereq_script_and_setup_card_for_8gb_laptop() -> None:
 def test_run_bat_generates_and_repairs_valid_env_docker(tmp_path: Path) -> None:
     run_bat_text = (REPO_ROOT / "run.bat").read_text(encoding="utf-8")
     match = re.search(
-        r":ensure_env_file\r?\n((?:powershell|%PS_CMD%) [^\r\n]+)",
+        r":ensure_env_file\r?\n\s*if defined PS_CMD \(\r?\n\s*(%PS_CMD% [^\r\n]+)",
         run_bat_text,
     )
     assert match is not None, ":ensure_env_file command missing in run.bat"
@@ -326,3 +326,33 @@ def test_run_bat_check_works_when_powershell_missing_from_path(tmp_path: Path) -
     assert "is not recognized" not in res.stderr
     assert "CPU Virtualization..." in res.stdout
     assert "Summary:" in res.stdout
+
+
+def test_run_bat_no_powershell_fallback_runs_in_cmd_mode(tmp_path: Path) -> None:
+    run_bat_text = (REPO_ROOT / "run.bat").read_text(encoding="utf-8")
+    assert ":ensure_env_file_cmd" in run_bat_text
+    assert ":wait_health_cmd" in run_bat_text
+
+    # Simulate a Windows laptop where neither WindowsPowerShell nor pwsh.exe exists.
+    patched = run_bat_text.replace(
+        'if not exist "docker-compose.yml" (',
+        'set "PS_CMD="\r\nif not exist "docker-compose.yml" (',
+        1,
+    )
+    copy_bat = tmp_path / "run_nops.bat"
+    copy_bat.write_text(patched, encoding="utf-8")
+    # Create dummy docker-compose.yml so folder guard passes and :cmd_check executes.
+    (tmp_path / "docker-compose.yml").write_text("services: {}\n", encoding="utf-8")
+    env = dict(os.environ)
+    env["PREPAI_LAUNCHER_HEADLESS"] = "1"
+    res = subprocess.run(
+        [str(Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "cmd.exe"), "/c", str(copy_bat), "check"],
+        cwd=str(tmp_path),
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert "is not recognized" not in res.stderr
+    assert "PowerShell is not installed/enabled on this PC" in res.stdout
+    assert res.returncode in (0, 1)
