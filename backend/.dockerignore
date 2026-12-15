@@ -1,0 +1,26 @@
+# Backend Docker build context exclusions (no secrets, dev envs, tests, dumps, logs, or models)
+.git
+.env
+.env.*
+*.env
+.env.docker
+.venv
+__pycache__
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache
+.mypy_cache
+.ruff_cache
+.coverage
+htmlcov
+tests
+test_results
+dumps
+backups
+logs
+*.log
+models
+*.db
+*.sqlite*
+Dockerfile*

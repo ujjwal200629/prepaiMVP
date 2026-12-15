@@ -19,7 +19,9 @@ htmlcov/
 # Environment variables (keep templates)
 .env
 .env.*
+.env.docker
 !.env.example
+!.env.docker.example
 
 # Frontend build outputs
 .next/
