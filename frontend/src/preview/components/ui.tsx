@@ -2,29 +2,28 @@
 
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 
-export type BadgeTone = "neutral" | "accent" | "success" | "warning" | "danger" | "info";
+export type ChipTone = "neutral" | "accent" | "success" | "warning" | "danger";
 
-const BADGE_STYLES: Record<BadgeTone, string> = {
-  neutral: "bg-[var(--pv-surface-2)] text-[var(--pv-text-muted)] border-[var(--pv-border)]",
-  accent: "bg-[var(--pv-accent-soft)] text-[var(--pv-accent-text)] border-[var(--pv-accent)]/30",
-  success: "bg-[var(--pv-success-soft)] text-[var(--pv-success)] border-[var(--pv-success-border)]",
-  warning: "bg-[var(--pv-warning-soft)] text-[var(--pv-warning)] border-[var(--pv-warning-border)]",
-  danger: "bg-[var(--pv-danger-soft)] text-[var(--pv-danger)] border-[var(--pv-danger-border)]",
-  info: "bg-[var(--pv-info-soft)] text-[var(--pv-info)] border-[var(--pv-info-border)]",
+const CHIP_STYLES: Record<ChipTone, string> = {
+  neutral: "border-[var(--pv-glass-outer-ring)] bg-[var(--pv-surface-subtle)] text-[var(--pv-text-muted)]",
+  accent: "border-[var(--pv-accent-border)] bg-[var(--pv-accent-soft)] text-[var(--pv-accent)]",
+  success: "border-[var(--pv-success-border)] bg-[var(--pv-success-soft)] text-[var(--pv-success)]",
+  warning: "border-[var(--pv-warning-border)] bg-[var(--pv-warning-soft)] text-[var(--pv-warning)]",
+  danger: "border-[var(--pv-danger-border)] bg-[var(--pv-danger-soft)] text-[var(--pv-danger)]",
 };
 
-export function PreviewBadge({
+export function Chip({
   tone = "neutral",
   children,
   className = "",
 }: {
-  tone?: BadgeTone;
+  tone?: ChipTone;
   children: ReactNode;
   className?: string;
 }) {
   return (
     <span
-      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold tracking-tight ${BADGE_STYLES[tone]} ${className}`}
+      className={`inline-flex items-center gap-1 rounded-[var(--pv-radius-pill)] border px-2.5 py-0.5 text-[11px] font-semibold tracking-tight ${CHIP_STYLES[tone]} ${className}`}
     >
       {children}
     </span>
@@ -42,13 +41,13 @@ export function PreviewButton({
   size?: "sm" | "md";
 }) {
   const base =
-    "inline-flex items-center justify-center gap-1.5 rounded-[var(--pv-radius-md)] font-semibold transition active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50";
-  const sizes = size === "sm" ? "px-2.5 py-1.5 text-xs" : "px-3.5 py-2 text-xs sm:text-sm";
+    "inline-flex items-center justify-center gap-1.5 rounded-[var(--pv-radius-inner)] font-semibold transition duration-200 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50";
+  const sizes = size === "sm" ? "px-3 py-1.5 text-xs" : "px-4 py-2 text-xs sm:text-sm";
   const variants = {
-    primary: "bg-[var(--pv-accent)] text-white hover:bg-[var(--pv-accent-hover)] shadow-xs",
+    primary: "bg-[var(--pv-accent)] text-white hover:bg-[var(--pv-accent-hover)] shadow-sm",
     secondary:
-      "border border-[var(--pv-border)] bg-[var(--pv-surface)] text-[var(--pv-text)] hover:bg-[var(--pv-surface-2)]",
-    ghost: "text-[var(--pv-text-muted)] hover:bg-[var(--pv-surface-2)] hover:text-[var(--pv-text)]",
+      "border border-[var(--pv-glass-outer-ring)] bg-[var(--pv-surface-subtle)] text-[var(--pv-text)] hover:bg-[var(--pv-glass-bg-strong)]",
+    ghost: "text-[var(--pv-text-muted)] hover:bg-[var(--pv-surface-subtle)] hover:text-[var(--pv-text)]",
     danger:
       "border border-[var(--pv-danger-border)] bg-[var(--pv-danger-soft)] text-[var(--pv-danger)] hover:opacity-90",
   }[variant];
@@ -60,26 +59,36 @@ export function PreviewButton({
   );
 }
 
-export function PreviewCard({
+export function GlassCard({
   children,
-  className = "",
   title,
   subtitle,
   action,
+  interactive = false,
+  className = "",
 }: {
   children: ReactNode;
-  className?: string;
   title?: string;
   subtitle?: string;
   action?: ReactNode;
+  interactive?: boolean;
+  className?: string;
 }) {
   return (
-    <section className={`preview-card p-4 sm:p-5 ${className}`}>
+    <section
+      className={`pv-glass p-5 sm:p-6 ${interactive ? "pv-hover-lift" : ""} ${className}`}
+    >
       {(title || subtitle || action) && (
-        <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
-          <div>
-            {title && <h2 className="text-sm font-semibold text-[var(--pv-text)] sm:text-base">{title}</h2>}
-            {subtitle && <p className="mt-0.5 text-xs text-[var(--pv-text-muted)]">{subtitle}</p>}
+        <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
+          <div className="min-w-0">
+            {title && (
+              <h2 className="text-base font-semibold tracking-tight text-[var(--pv-text)]">
+                {title}
+              </h2>
+            )}
+            {subtitle && (
+              <p className="mt-0.5 text-xs leading-relaxed text-[var(--pv-text-muted)]">{subtitle}</p>
+            )}
           </div>
           {action && <div className="shrink-0">{action}</div>}
         </div>
@@ -89,25 +98,20 @@ export function PreviewCard({
   );
 }
 
-export function PageHeader({
-  eyebrow,
+export function SectionHeader({
   title,
   purpose,
   actions,
 }: {
-  eyebrow?: string;
   title: string;
   purpose: string;
   actions?: ReactNode;
 }) {
   return (
-    <header className="mb-6 flex flex-wrap items-start justify-between gap-4 border-b border-[var(--pv-border)] pb-4">
-      <div className="max-w-3xl">
-        {eyebrow && (
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--pv-accent)]">{eyebrow}</p>
-        )}
-        <h1 className="mt-0.5 text-xl font-bold tracking-tight text-[var(--pv-text)] sm:text-2xl">{title}</h1>
-        <p className="mt-1 text-xs leading-relaxed text-[var(--pv-text-muted)] sm:text-sm">{purpose}</p>
+    <header className="mb-6 flex flex-wrap items-end justify-between gap-4">
+      <div className="max-w-2xl">
+        <h1 className="text-2xl font-bold tracking-tight text-[var(--pv-text)] sm:text-3xl">{title}</h1>
+        <p className="mt-1 text-sm leading-relaxed text-[var(--pv-text-muted)]">{purpose}</p>
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </header>
@@ -118,23 +122,23 @@ export function ProgressRing({
   completed,
   total,
   label,
-  size = 92,
+  size = 88,
 }: {
   completed: number;
   total: number;
   label: string;
   size?: number;
 }) {
-  const stroke = 8;
+  const stroke = 7;
   const radius = (size - stroke) / 2;
   const circ = 2 * Math.PI * radius;
   const ratio = total > 0 ? Math.min(1, Math.max(0, completed / total)) : 0;
   const dashOffset = circ * (1 - ratio);
 
   return (
-    <div className="flex items-center gap-3">
-      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="-rotate-90" role="img" aria-label={label}>
-        <circle cx={size / 2} cy={size / 2} r={radius} fill="none" stroke="var(--pv-surface-2)" strokeWidth={stroke} />
+    <div className="flex items-center gap-4">
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="-rotate-90 shrink-0" role="img" aria-label={label}>
+        <circle cx={size / 2} cy={size / 2} r={radius} fill="none" stroke="var(--pv-surface-subtle)" strokeWidth={stroke} />
         <circle
           cx={size / 2}
           cy={size / 2}
@@ -145,12 +149,12 @@ export function ProgressRing({
           strokeDasharray={circ}
           strokeDashoffset={dashOffset}
           strokeLinecap="round"
-          className="transition-all duration-300"
+          className="transition-all duration-300 ease-out"
         />
       </svg>
       <div>
-        <div className="text-lg font-bold text-[var(--pv-text)]">
-          {completed} / {total}
+        <div className="pv-tabular text-xl font-bold tracking-tight text-[var(--pv-text)]">
+          {completed} of {total}
         </div>
         <div className="text-xs text-[var(--pv-text-muted)]">{label}</div>
       </div>
@@ -158,72 +162,81 @@ export function ProgressRing({
   );
 }
 
-export function ProgressBar({
-  value,
-  max = 100,
-  label,
-  tone = "accent",
+export function Stepper({
+  steps,
 }: {
-  value: number;
-  max?: number;
-  label?: string;
-  tone?: "accent" | "success" | "warning";
+  steps: readonly { title: string; detail: string; state: "done" | "current" | "upcoming" }[];
 }) {
-  const pct = max > 0 ? Math.min(100, Math.max(0, Math.round((value / max) * 100))) : 0;
-  const fill =
-    tone === "success"
-      ? "bg-[var(--pv-success)]"
-      : tone === "warning"
-        ? "bg-[var(--pv-warning)]"
-        : "bg-[var(--pv-accent)]";
-
   return (
-    <div>
-      {label && (
-        <div className="mb-1 flex items-center justify-between text-xs text-[var(--pv-text-muted)]">
-          <span>{label}</span>
-          <span className="font-medium text-[var(--pv-text)]">
-            {value} / {max}
-          </span>
-        </div>
-      )}
-      <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--pv-surface-2)]">
-        <div className={`h-full rounded-full transition-all duration-300 ${fill}`} style={{ width: `${pct}%` }} />
-      </div>
-    </div>
+    <ol className="grid gap-3 md:grid-cols-4">
+      {steps.map((step, idx) => {
+        const tone =
+          step.state === "done"
+            ? "border-[var(--pv-success-border)] bg-[var(--pv-success-soft)]"
+            : step.state === "current"
+              ? "border-[var(--pv-accent-border)] bg-[var(--pv-accent-soft)]"
+              : "border-[var(--pv-glass-outer-ring)] bg-[var(--pv-surface-subtle)]";
+        const badgeColor =
+          step.state === "done"
+            ? "text-[var(--pv-success)]"
+            : step.state === "current"
+              ? "text-[var(--pv-accent)]"
+              : "text-[var(--pv-text-subtle)]";
+
+        return (
+          <li key={step.title} className={`rounded-[var(--pv-radius-inner)] border p-3.5 transition ${tone}`}>
+            <div className="flex items-center justify-between gap-2">
+              <span className={`pv-tabular text-[11px] font-bold uppercase tracking-wider ${badgeColor}`}>
+                Step {idx + 1}
+              </span>
+              {step.state !== "upcoming" && (
+                <Chip tone={step.state === "done" ? "success" : "accent"}>
+                  {step.state === "done" ? "Completed" : "Current"}
+                </Chip>
+              )}
+            </div>
+            <p className="mt-1.5 text-sm font-semibold text-[var(--pv-text)]">{step.title}</p>
+            <p className="mt-1 text-xs leading-relaxed text-[var(--pv-text-muted)]">{step.detail}</p>
+          </li>
+        );
+      })}
+    </ol>
   );
 }
 
-export function TabList<T extends string>({
-  tabs,
+export function Tabs<T extends string>({
+  items,
   active,
   onChange,
   ariaLabel,
 }: {
-  tabs: readonly { id: T; label: string; count?: string }[];
+  items: readonly { id: T; label: string }[];
   active: T;
   onChange: (id: T) => void;
   ariaLabel: string;
 }) {
   return (
-    <div role="tablist" aria-label={ariaLabel} className="flex flex-wrap gap-1.5 border-b border-[var(--pv-border)] pb-2">
-      {tabs.map((tab) => {
-        const selected = tab.id === active;
+    <div
+      role="tablist"
+      aria-label={ariaLabel}
+      className="inline-flex max-w-full flex-wrap gap-1.5 rounded-[var(--pv-radius-inner)] border border-[var(--pv-glass-outer-ring)] bg-[var(--pv-surface-subtle)] p-1"
+    >
+      {items.map((item) => {
+        const selected = item.id === active;
         return (
           <button
-            key={tab.id}
+            key={item.id}
             type="button"
             role="tab"
             aria-selected={selected}
-            onClick={() => onChange(tab.id)}
-            className={`inline-flex items-center gap-1.5 rounded-[var(--pv-radius-md)] px-3 py-1.5 text-xs font-semibold transition ${
+            onClick={() => onChange(item.id)}
+            className={`rounded-[10px] px-3 py-1.5 text-xs font-semibold transition duration-200 ${
               selected
                 ? "bg-[var(--pv-accent)] text-white shadow-xs"
-                : "bg-[var(--pv-surface-2)] text-[var(--pv-text-muted)] hover:text-[var(--pv-text)]"
+                : "text-[var(--pv-text-muted)] hover:text-[var(--pv-text)]"
             }`}
           >
-            <span>{tab.label}</span>
-            {tab.count && <span className="opacity-80">({tab.count})</span>}
+            {item.label}
           </button>
         );
       })}
@@ -231,7 +244,7 @@ export function TabList<T extends string>({
   );
 }
 
-export function PreviewDialog({
+export function Sheet({
   open,
   title,
   onClose,
@@ -245,19 +258,19 @@ export function PreviewDialog({
   if (!open) return null;
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/50 p-0 sm:items-center sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-label={title}
     >
-      <div className="preview-card w-full max-w-lg p-5 shadow-xl">
-        <div className="flex items-start justify-between gap-3 border-b border-[var(--pv-border)] pb-3">
+      <div className="pv-glass-strong w-full max-w-lg rounded-t-[24px] p-6 sm:rounded-[24px]">
+        <div className="flex items-start justify-between gap-3 border-b border-[var(--pv-glass-outer-ring)] pb-3">
           <h2 className="text-base font-bold text-[var(--pv-text)]">{title}</h2>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close dialog"
-            className="rounded-md px-2 py-1 text-xs font-semibold text-[var(--pv-text-muted)] hover:bg-[var(--pv-surface-2)]"
+            aria-label="Close panel"
+            className="rounded-[10px] px-2.5 py-1 text-xs font-semibold text-[var(--pv-text-muted)] hover:bg-[var(--pv-surface-subtle)]"
           >
             Close
           </button>
@@ -268,24 +281,50 @@ export function PreviewDialog({
   );
 }
 
-export function SkeletonBlock({ className = "h-4 w-full" }: { className?: string }) {
-  return <div className={`animate-pulse rounded-[var(--pv-radius-sm)] bg-[var(--pv-surface-2)] ${className}`} aria-hidden="true" />;
+export function Toast({
+  message,
+  onDismiss,
+}: {
+  message: string | null;
+  onDismiss: () => void;
+}) {
+  return (
+    <div
+      aria-live="polite"
+      className="pointer-events-none fixed bottom-20 left-1/2 z-50 w-max max-w-[92vw] -translate-x-1/2 md:bottom-6"
+    >
+      {message && (
+        <div className="pv-glass-strong pointer-events-auto flex items-center gap-3 rounded-[var(--pv-radius-pill)] px-4 py-2 text-xs font-medium text-[var(--pv-text)] shadow-lg">
+          <span>{message}</span>
+          <button
+            type="button"
+            onClick={onDismiss}
+            aria-label="Dismiss message"
+            className="font-semibold text-[var(--pv-accent)] hover:underline"
+          >
+            OK
+          </button>
+        </div>
+      )}
+    </div>
+  );
 }
 
 export function EmptyState({
   title,
   description,
-  action,
 }: {
   title: string;
   description: string;
-  action?: ReactNode;
 }) {
   return (
-    <div className="rounded-[var(--pv-radius-lg)] border border-dashed border-[var(--pv-border-strong)] bg-[var(--pv-surface-2)]/60 p-6 text-center">
+    <div className="rounded-[var(--pv-radius-inner)] border border-dashed border-[var(--pv-glass-outer-ring)] bg-[var(--pv-surface-subtle)] p-6 text-center">
       <p className="text-sm font-semibold text-[var(--pv-text)]">{title}</p>
-      <p className="mx-auto mt-1 max-w-md text-xs text-[var(--pv-text-muted)]">{description}</p>
-      {action && <div className="mt-3">{action}</div>}
+      <p className="mt-1 text-xs text-[var(--pv-text-muted)]">{description}</p>
     </div>
   );
+}
+
+export function SkeletonBar({ className = "h-4 w-full" }: { className?: string }) {
+  return <div className={`animate-pulse rounded-[8px] bg-[var(--pv-surface-subtle)] ${className}`} aria-hidden="true" />;
 }

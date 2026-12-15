@@ -1,215 +1,163 @@
 "use client";
 
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
-import { INITIAL_DAILY_PLAN } from "@/preview/data/dashboard";
-import type { PreviewRole } from "@/preview/data/navigation";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { TODAYS_FOCUS_TASKS } from "@/preview/data/home";
 
-export type ThemeChoice = "system" | "light" | "dark";
+export type ThemeMode = "light" | "dark";
 
-export type OpportunityStatus =
-  | "Discovered"
-  | "Recommended"
-  | "Saved"
-  | "Preparing"
-  | "Applied"
-  | "Shortlisted"
-  | "Selected"
-  | "Rejected"
-  | "Expired";
+export type PipelineStage = "Saved" | "Preparing" | "Applied" | "Shortlisted";
 
-export interface PreviewToast {
-  id: number;
-  message: string;
-  tone: "info" | "success" | "warning";
-}
-
-export interface PassportShareToggles {
+export interface PassportSharePrefs {
   verifiedSkills: boolean;
-  provisionalSkills: boolean;
+  learningCompleted: boolean;
   projects: boolean;
-  interviews: boolean;
-  recipientType: "Recruiter (Consent Link)" | "University Placement Cell" | "Public Portfolio Link (Off)";
+  interviewHighlights: boolean;
+  recipientLabel: string;
 }
 
-interface PreviewStateContextValue {
-  theme: ThemeChoice;
-  setTheme: (theme: ThemeChoice) => void;
-  cycleTheme: () => void;
-  role: PreviewRole;
-  setRole: (role: PreviewRole) => void;
-  toast: PreviewToast | null;
-  notify: (message: string, tone?: PreviewToast["tone"]) => void;
+interface PreviewStateValue {
+  theme: ThemeMode;
+  toggleTheme: () => void;
+  toastMessage: string | null;
+  showToast: (msg: string) => void;
   dismissToast: () => void;
-  planDoneMap: Record<string, boolean>;
-  togglePlanItem: (id: string) => void;
-  opportunityStatuses: Record<string, OpportunityStatus>;
-  setOpportunityStatus: (id: string, status: OpportunityStatus) => void;
-  opportunityReminders: Record<string, boolean>;
-  toggleOpportunityReminder: (id: string) => void;
+  focusDone: Record<string, boolean>;
+  toggleFocusTask: (id: string) => void;
+  opportunityPipeline: Record<string, PipelineStage | null>;
+  setOpportunityStage: (id: string, stage: PipelineStage | null) => void;
   projectMilestones: Record<string, boolean>;
   toggleProjectMilestone: (id: string) => void;
-  githubRepoUrl: string;
-  setGithubRepoUrl: (url: string) => void;
-  passportSharing: PassportShareToggles;
-  setPassportSharing: (next: PassportShareToggles) => void;
-  verificationDecisions: Record<string, "Pending" | "Approved (Example)" | "Returned for Edit">;
-  setVerificationDecision: (id: string, decision: "Pending" | "Approved (Example)" | "Returned for Edit") => void;
+  projectRepoUrl: string;
+  setProjectRepoUrl: (url: string) => void;
+  passportPrefs: PassportSharePrefs;
+  setPassportPrefs: (next: PassportSharePrefs) => void;
 }
 
-const PreviewStateContext = createContext<PreviewStateContextValue | null>(null);
+const PreviewStateContext = createContext<PreviewStateValue | null>(null);
 
-const INITIAL_PLAN_MAP: Record<string, boolean> = Object.fromEntries(
-  INITIAL_DAILY_PLAN.map((item) => [item.id, Boolean(item.defaultDone)]),
+const INITIAL_FOCUS_MAP: Record<string, boolean> = Object.fromEntries(
+  TODAYS_FOCUS_TASKS.map((task) => [task.id, Boolean(task.defaultDone)]),
 );
 
 const INITIAL_MILESTONES: Record<string, boolean> = {
-  "m-w1-1": true,
-  "m-w1-2": true,
-  "m-w2-1": true,
-  "m-w2-2": false,
-  "m-w3-1": false,
-  "m-w3-2": false,
-  "m-w4-1": false,
-  "m-w4-2": false,
+  "pw-1": true,
+  "pw-2": true,
+  "pw-3": true,
+  "pw-4": false,
+  "pw-5": false,
+  "pw-6": false,
+  "pw-7": false,
+  "pw-8": false,
 };
 
 export function PreviewStateProvider({ children }: { children: ReactNode }) {
-  const [theme, setTheme] = useState<ThemeChoice>("system");
-  const [role, setRole] = useState<PreviewRole>("student");
-  const [toast, setToast] = useState<PreviewToast | null>(null);
-  const [planDoneMap, setPlanDoneMap] = useState<Record<string, boolean>>(INITIAL_PLAN_MAP);
-  const [opportunityStatuses, setOpportunityStatuses] = useState<Record<string, OpportunityStatus>>({
-    "opp-int-1": "Recommended",
+  const [theme, setTheme] = useState<ThemeMode>("light");
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [focusDone, setFocusDone] = useState<Record<string, boolean>>(INITIAL_FOCUS_MAP);
+  const [opportunityPipeline, setOpportunityPipeline] = useState<Record<string, PipelineStage | null>>({
+    "opp-int-1": "Preparing",
     "opp-sch-1": "Saved",
-    "opp-hack-1": "Preparing",
-    "opp-oss-1": "Discovered",
-  });
-  const [opportunityReminders, setOpportunityReminders] = useState<Record<string, boolean>>({
-    "opp-int-1": true,
-    "opp-sch-1": true,
+    "opp-hack-1": "Saved",
+    "opp-oss-1": "Saved",
   });
   const [projectMilestones, setProjectMilestones] = useState<Record<string, boolean>>(INITIAL_MILESTONES);
-  const [githubRepoUrl, setGithubRepoUrl] = useState("https://github.com/asha-verma-example/retail-returns-sql-analysis");
-  const [passportSharing, setPassportSharing] = useState<PassportShareToggles>({
+  const [projectRepoUrl, setProjectRepoUrl] = useState(
+    "https://github.com/nandini-singh-sample/supply-chain-returns-sql",
+  );
+  const [passportPrefs, setPassportPrefs] = useState<PassportSharePrefs>({
     verifiedSkills: true,
-    provisionalSkills: false,
+    learningCompleted: true,
     projects: true,
-    interviews: false,
-    recipientType: "University Placement Cell",
-  });
-  const [verificationDecisions, setVerificationDecisions] = useState<
-    Record<string, "Pending" | "Approved (Example)" | "Returned for Edit">
-  >({
-    "vq-1": "Pending",
-    "vq-2": "Pending",
-    "vq-3": "Pending",
+    interviewHighlights: false,
+    recipientLabel: "University placement coordinator",
   });
 
-  const notify = useCallback((message: string, tone: PreviewToast["tone"] = "info") => {
-    setToast({ id: Date.now(), message, tone });
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
+      if (window.matchMedia("(prefers-color-scheme: dark)").matches) {
+        setTheme("dark");
+      }
+    }
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
+
+  const showToast = useCallback((msg: string) => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    setToastMessage(msg);
+    toastTimerRef.current = setTimeout(() => {
+      setToastMessage(null);
+    }, 3200);
   }, []);
 
   const dismissToast = useCallback(() => {
-    setToast(null);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    setToastMessage(null);
   }, []);
 
-  const cycleTheme = useCallback(() => {
-    setTheme((prev) => {
-      const next = prev === "system" ? "dark" : prev === "dark" ? "light" : "system";
-      return next;
-    });
+  const toggleTheme = useCallback(() => {
+    setTheme((prev) => (prev === "light" ? "dark" : "light"));
   }, []);
 
-  const togglePlanItem = useCallback(
+  const toggleFocusTask = useCallback(
     (id: string) => {
-      setPlanDoneMap((prev) => {
-        const nextVal = !prev[id];
-        return { ...prev, [id]: nextVal };
-      });
-      notify("Updated Asha's daily checklist (in memory only — refresh resets).", "success");
+      setFocusDone((prev) => ({ ...prev, [id]: !prev[id] }));
+      showToast("Updated today's focus list.");
     },
-    [notify],
+    [showToast],
   );
 
-  const setOpportunityStatus = useCallback(
-    (id: string, status: OpportunityStatus) => {
-      setOpportunityStatuses((prev) => ({ ...prev, [id]: status }));
-      notify(`Example tracker updated to "${status}" (in memory only).`, "info");
+  const setOpportunityStage = useCallback(
+    (id: string, stage: PipelineStage | null) => {
+      setOpportunityPipeline((prev) => ({ ...prev, [id]: stage }));
+      showToast(stage ? `Saved to tracker (${stage}).` : "Removed from saved list.");
     },
-    [notify],
-  );
-
-  const toggleOpportunityReminder = useCallback(
-    (id: string) => {
-      setOpportunityReminders((prev) => {
-        const nextVal = !prev[id];
-        return { ...prev, [id]: nextVal };
-      });
-      notify("Updated example deadline reminder preference (in memory only).", "info");
-    },
-    [notify],
+    [showToast],
   );
 
   const toggleProjectMilestone = useCallback(
     (id: string) => {
       setProjectMilestones((prev) => ({ ...prev, [id]: !prev[id] }));
-      notify("Updated Week milestone checklist (in memory only).", "success");
+      showToast("Updated project milestone.");
     },
-    [notify],
+    [showToast],
   );
 
-  const setVerificationDecision = useCallback(
-    (id: string, decision: "Pending" | "Approved (Example)" | "Returned for Edit") => {
-      setVerificationDecisions((prev) => ({ ...prev, [id]: decision }));
-      notify(`Human verification queue marked "${decision}" (in-memory preview).`, "info");
-    },
-    [notify],
-  );
-
-  const value = useMemo<PreviewStateContextValue>(
+  const value = useMemo<PreviewStateValue>(
     () => ({
       theme,
-      setTheme,
-      cycleTheme,
-      role,
-      setRole,
-      toast,
-      notify,
+      toggleTheme,
+      toastMessage,
+      showToast,
       dismissToast,
-      planDoneMap,
-      togglePlanItem,
-      opportunityStatuses,
-      setOpportunityStatus,
-      opportunityReminders,
-      toggleOpportunityReminder,
+      focusDone,
+      toggleFocusTask,
+      opportunityPipeline,
+      setOpportunityStage,
       projectMilestones,
       toggleProjectMilestone,
-      githubRepoUrl,
-      setGithubRepoUrl,
-      passportSharing,
-      setPassportSharing,
-      verificationDecisions,
-      setVerificationDecision,
+      projectRepoUrl,
+      setProjectRepoUrl,
+      passportPrefs,
+      setPassportPrefs,
     }),
     [
       theme,
-      cycleTheme,
-      role,
-      toast,
-      notify,
+      toggleTheme,
+      toastMessage,
+      showToast,
       dismissToast,
-      planDoneMap,
-      togglePlanItem,
-      opportunityStatuses,
-      setOpportunityStatus,
-      opportunityReminders,
-      toggleOpportunityReminder,
+      focusDone,
+      toggleFocusTask,
+      opportunityPipeline,
+      setOpportunityStage,
       projectMilestones,
       toggleProjectMilestone,
-      githubRepoUrl,
-      passportSharing,
-      verificationDecisions,
-      setVerificationDecision,
+      projectRepoUrl,
+      passportPrefs,
     ],
   );
 
@@ -218,8 +166,6 @@ export function PreviewStateProvider({ children }: { children: ReactNode }) {
 
 export function usePreviewState() {
   const ctx = useContext(PreviewStateContext);
-  if (!ctx) {
-    throw new Error("usePreviewState must be used within PreviewStateProvider");
-  }
+  if (!ctx) throw new Error("usePreviewState must be used inside PreviewStateProvider");
   return ctx;
 }

@@ -1,83 +1,181 @@
-import Link from "next/link";
-import { PageHeader, PreviewBadge, PreviewCard } from "@/preview/components/ui";
-import { PREVIEW_NAV_ITEMS, WORKING_TODAY_LINKS } from "@/preview/data/navigation";
+"use client";
 
-export default function PreviewIndexPage() {
-  const conceptScreens = PREVIEW_NAV_ITEMS.filter((item) => item.href !== "/preview");
+import Link from "next/link";
+import { IconCalendar, IconCheck } from "@/preview/components/Icons";
+import { Chip, GlassCard, ProgressRing, SectionHeader } from "@/preview/components/ui";
+import {
+  NEXT_BEST_STEP,
+  SKILL_SNAPSHOT,
+  TODAYS_FOCUS_TASKS,
+  UPCOMING_DEADLINE,
+  WEEKLY_STREAK,
+} from "@/preview/data/home";
+import { STUDENT_PROFILE } from "@/preview/data/navigation";
+import { usePreviewState } from "@/preview/state/PreviewStateContext";
+
+export default function PreviewHomePage() {
+  const { focusDone, toggleFocusTask } = usePreviewState();
+
+  const completedTasks = TODAYS_FOCUS_TASKS.filter((task) => Boolean(focusDone[task.id])).length;
 
   return (
     <div>
-      <PageHeader
-        eyebrow="Disposable Investor Walkthrough"
-        title="PrepAI Product Map: Working Today vs. Concept Preview"
-        purpose="Clear separation between what already runs end-to-end against PostgreSQL 16 (Working today) and simulated interactive mockups (Concept) built solely for this walkthrough."
+      <SectionHeader
+        title={`Good morning, ${STUDENT_PROFILE.firstName}`}
+        purpose={`${STUDENT_PROFILE.track} track · ${STUDENT_PROFILE.degree} · ${STUDENT_PROFILE.universityPlain}`}
       />
 
-      {/* Explicit Legend */}
-      <div className="mb-6 flex flex-wrap items-center gap-3 rounded-[var(--pv-radius-lg)] border border-[var(--pv-border)] bg-[var(--pv-surface)] p-4">
-        <span className="text-xs font-bold uppercase tracking-wider text-[var(--pv-text-subtle)]">Legend:</span>
-        <PreviewBadge tone="success">Working today — Real FastAPI + PostgreSQL 16 routes</PreviewBadge>
-        <PreviewBadge tone="warning">Concept — Simulated in-memory UI preview (not yet built)</PreviewBadge>
+      {/* Row 1: Today's Focus + Right Column (Next Best Step & Upcoming Deadline) */}
+      <div className="grid gap-6 lg:grid-cols-3">
+        <GlassCard
+          title="Today's focus"
+          subtitle="Time-boxed sequence matched to your profile"
+          action={
+            <ProgressRing
+              completed={completedTasks}
+              total={TODAYS_FOCUS_TASKS.length}
+              label="tasks completed"
+              size={64}
+            />
+          }
+          className="lg:col-span-2"
+        >
+          <ul className="space-y-3">
+            {TODAYS_FOCUS_TASKS.map((task) => {
+              const checked = Boolean(focusDone[task.id]);
+              return (
+                <li
+                  key={task.id}
+                  className={`flex items-start justify-between gap-3 rounded-[var(--pv-radius-inner)] border p-3.5 transition duration-200 ${
+                    checked
+                      ? "border-[var(--pv-success-border)] bg-[var(--pv-success-soft)]"
+                      : "border-[var(--pv-glass-outer-ring)] bg-[var(--pv-surface-subtle)]"
+                  }`}
+                >
+                  <div className="flex min-w-0 flex-1 items-start gap-3">
+                    <button
+                      type="button"
+                      onClick={() => toggleFocusTask(task.id)}
+                      aria-label={`Toggle completion for ${task.title}`}
+                      aria-pressed={checked}
+                      className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition ${
+                        checked
+                          ? "border-[var(--pv-success)] bg-[var(--pv-success)] text-white"
+                          : "border-[var(--pv-text-subtle)] bg-transparent hover:border-[var(--pv-accent)]"
+                      }`}
+                    >
+                      {checked && <IconCheck className="h-3 w-3" />}
+                    </button>
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs font-semibold text-[var(--pv-accent)]">{task.category}</span>
+                        <span className="pv-tabular text-[11px] text-[var(--pv-text-subtle)]">· {task.durationLabel}</span>
+                      </div>
+                      <p
+                        className={`mt-0.5 text-sm font-semibold ${
+                          checked ? "line-through text-[var(--pv-text-muted)]" : "text-[var(--pv-text)]"
+                        }`}
+                      >
+                        {task.title}
+                      </p>
+                      <p className="mt-0.5 text-xs text-[var(--pv-text-muted)]">{task.note}</p>
+                    </div>
+                  </div>
+                  <Link
+                    href={task.href}
+                    className="shrink-0 rounded-[10px] border border-[var(--pv-glass-outer-ring)] bg-[var(--pv-glass-bg-strong)] px-2.5 py-1 text-xs font-semibold text-[var(--pv-accent)] transition hover:border-[var(--pv-accent-border)]"
+                  >
+                    Open →
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </GlassCard>
+
+        {/* Right Stack: Next Best Step + Upcoming Deadline */}
+        <div className="space-y-6">
+          <GlassCard title="Next best step" subtitle="Suggested focus right now" interactive>
+            <p className="text-sm font-semibold leading-snug text-[var(--pv-text)]">{NEXT_BEST_STEP.title}</p>
+            <p className="mt-2 text-xs leading-relaxed text-[var(--pv-text-muted)]">{NEXT_BEST_STEP.reason}</p>
+            <Link
+              href={NEXT_BEST_STEP.href}
+              className="mt-4 inline-flex items-center justify-center rounded-[var(--pv-radius-inner)] bg-[var(--pv-accent)] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[var(--pv-accent-hover)]"
+            >
+              {NEXT_BEST_STEP.ctaLabel} →
+            </Link>
+          </GlassCard>
+
+          <GlassCard
+            title="Upcoming deadline"
+            action={<IconCalendar className="h-4 w-4 text-[var(--pv-warning)]" />}
+            interactive
+          >
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-sm font-semibold text-[var(--pv-text)]">{UPCOMING_DEADLINE.title}</p>
+              <Chip tone="warning">{UPCOMING_DEADLINE.deadlineText}</Chip>
+            </div>
+            <p className="mt-2 text-xs leading-relaxed text-[var(--pv-text-muted)]">{UPCOMING_DEADLINE.eligibilityHint}</p>
+            <Link
+              href={UPCOMING_DEADLINE.href}
+              className="mt-3 inline-block text-xs font-semibold text-[var(--pv-accent)] hover:underline"
+            >
+              Review eligibility &amp; prepare →
+            </Link>
+          </GlassCard>
+        </div>
       </div>
 
-      {/* Working Today Section */}
-      <PreviewCard
-        title="Working Today (Live Phase 1–2 MVP)"
-        subtitle="Real implemented routes outside /preview. Note: starting these requires local FastAPI + PostgreSQL 16; catalog items carry DRAFT status pending human approval."
-        action={<PreviewBadge tone="success">Working today</PreviewBadge>}
-        className="mb-6"
-      >
-        <div className="grid gap-3 sm:grid-cols-2">
-          {WORKING_TODAY_LINKS.map((item) => (
-            <Link
-              key={item.href}
-              href={item.href}
-              className="group flex flex-col justify-between rounded-[var(--pv-radius-md)] border border-[var(--pv-success-border)] bg-[var(--pv-success-soft)]/50 p-4 transition hover:border-[var(--pv-success)]"
-            >
-              <div>
-                <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-sm font-bold text-[var(--pv-text)]">{item.title}</h3>
-                  <PreviewBadge tone="success">Working today</PreviewBadge>
-                </div>
-                <p className="mt-1.5 text-xs leading-relaxed text-[var(--pv-text-muted)]">{item.description}</p>
+      {/* Row 2: Weekly Streak + Skill Snapshot */}
+      <div className="mt-6 grid gap-6 md:grid-cols-2">
+        <GlassCard title="Weekly streak" subtitle={WEEKLY_STREAK.daysCompletedLabel}>
+          <div className="grid grid-cols-7 gap-2">
+            {WEEKLY_STREAK.days.map((item) => (
+              <div
+                key={item.day}
+                className={`flex flex-col items-center justify-center rounded-[var(--pv-radius-inner)] border py-3 ${
+                  item.active
+                    ? "border-[var(--pv-accent-border)] bg-[var(--pv-accent-soft)] text-[var(--pv-accent)]"
+                    : "border-[var(--pv-glass-outer-ring)] bg-[var(--pv-surface-subtle)] text-[var(--pv-text-subtle)]"
+                }`}
+              >
+                <span className="text-[11px] font-semibold">{item.day}</span>
+                <span
+                  aria-label={item.active ? "Completed day" : "Rest day"}
+                  className={`mt-1.5 h-2.5 w-2.5 rounded-full ${
+                    item.active ? "bg-[var(--pv-accent)]" : "bg-[var(--pv-glass-outer-ring)]"
+                  }`}
+                />
               </div>
-              <p className="mt-3 text-xs font-semibold text-[var(--pv-success)] group-hover:underline">
-                Open {item.href} →
-              </p>
-            </Link>
-          ))}
-        </div>
-      </PreviewCard>
+            ))}
+          </div>
+        </GlassCard>
 
-      {/* Concept Screens Grid */}
-      <PreviewCard
-        title="Concept Preview Screens (Asha Verma · Data Analyst)"
-        subtitle="Frontend-only interactive concepts covering Agents 1–6, Career Passport, Mentor/Activity log, and University/Admin views."
-        action={<PreviewBadge tone="warning">Concept</PreviewBadge>}
-      >
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {conceptScreens.map((screen) => (
-            <Link
-              key={screen.href}
-              href={screen.href}
-              className="group flex flex-col justify-between rounded-[var(--pv-radius-md)] border border-[var(--pv-border)] bg-[var(--pv-surface-2)]/40 p-4 transition hover:border-[var(--pv-accent)]"
-            >
-              <div>
-                <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-sm font-bold text-[var(--pv-text)]">{screen.label}</h3>
-                  <PreviewBadge tone="warning">Concept</PreviewBadge>
+        <GlassCard title="Skill snapshot" subtitle="Core Data Analyst pillars">
+          <ul className="space-y-3">
+            {SKILL_SNAPSHOT.map((skill) => (
+              <li key={skill.name} className="flex items-center justify-between gap-4">
+                <div>
+                  <p className="text-sm font-semibold text-[var(--pv-text)]">{skill.name}</p>
+                  <p className="text-xs text-[var(--pv-text-muted)]">{skill.levelLabel}</p>
                 </div>
-                <p className="mt-1 text-[11px] font-medium text-[var(--pv-text-subtle)]">
-                  Perspective: {screen.roleGroup} · {screen.tag}
-                </p>
-              </div>
-              <p className="mt-3 text-xs font-semibold text-[var(--pv-accent)] group-hover:underline">
-                Open {screen.href} →
-              </p>
-            </Link>
-          ))}
-        </div>
-      </PreviewCard>
+                <div className="flex items-center gap-1.5" aria-label={`${skill.name}: ${skill.levelLabel}`}>
+                  {[1, 2, 3, 4].map((dot) => (
+                    <span
+                      key={dot}
+                      className={`h-2 w-6 rounded-full ${
+                        dot <= skill.unitsFilled
+                          ? "bg-[var(--pv-accent)]"
+                          : "bg-[var(--pv-surface-subtle)] border border-[var(--pv-glass-outer-ring)]"
+                      }`}
+                    />
+                  ))}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </GlassCard>
+      </div>
     </div>
   );
 }
