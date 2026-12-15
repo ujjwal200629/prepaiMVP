@@ -53,7 +53,18 @@ hex_secret() {
   fi
 }
 
-if [[ ! -f ".env.docker" ]]; then
+ENV_VALID=0
+if [[ -f ".env.docker" ]]; then
+  ENV_VALID=1
+  for key in POSTGRES_PASSWORD PREPAI_MIGRATOR_PASSWORD PREPAI_APP_PASSWORD PREPAI_PLATFORM_PASSWORD JWT_SECRET_KEY OTP_HMAC_SECRET; do
+    if ! grep -Eq "^${key}=[0-9A-Za-z]{32,}$" .env.docker; then
+      ENV_VALID=0
+      break
+    fi
+  done
+fi
+
+if [[ "$ENV_VALID" -eq 0 ]]; then
   echo "[1/5] Generating git-ignored .env.docker with local random secrets..."
   umask 077
   {
