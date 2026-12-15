@@ -90,6 +90,24 @@ def test_dockerfiles_are_multistage_non_root_with_healthcheck_and_pinned_deps() 
     assert "127.0.0.1:8000" not in frontend_df
     assert "--max-old-space-size=" in frontend_df
     assert "postcss.config.mjs" in frontend_df
+    assert "next-env.d.ts" not in frontend_df
+
+    # Every direct build-context COPY source in Dockerfiles must be tracked in git
+    # so fresh `git clone` / GitHub ZIP downloads never fail on git-ignored files.
+    tracked_res = _run(["git", "ls-files"])
+    assert tracked_res.returncode == 0
+    tracked_set = {ln.strip().replace("\\", "/") for ln in tracked_res.stdout.splitlines() if ln.strip()}
+    for ctx_prefix, df_text in (("backend", backend_df), ("frontend", frontend_df)):
+        for line in df_text.splitlines():
+            stripped = line.strip()
+            if not stripped.upper().startswith("COPY ") or "--from=" in stripped:
+                continue
+            tokens = [t for t in stripped.split()[1:] if not t.startswith("--")]
+            sources = tokens[:-1]
+            for src in sources:
+                norm = f"{ctx_prefix}/{src.lstrip('./')}"
+                matches = any(t == norm or t.startswith(f"{norm}/") for t in tracked_set)
+                assert matches, f"Dockerfile COPY source {norm!r} is not tracked in git"
     assert not re.search(r"(?im)^COPY\s+[^\n]*\.env", backend_df)
     assert not re.search(r"(?im)^COPY\s+[^\n]*\.env", frontend_df)
 
