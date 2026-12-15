@@ -157,6 +157,8 @@ def test_launchers_prereq_script_and_setup_card_for_8gb_laptop() -> None:
     prereq = (REPO_ROOT / "check-prerequisites.bat").read_text(encoding="utf-8")
     build_bat = (REPO_ROOT / "build-prepai-docker.bat").read_text(encoding="utf-8")
     start_bat = (REPO_ROOT / "start-prepai-docker.bat").read_text(encoding="utf-8")
+    start_sh = (REPO_ROOT / "start-prepai-docker.sh").read_text(encoding="utf-8")
+    readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
     setup_card = (REPO_ROOT / "docs" / "DOCKER_LAPTOP_SETUP_CARD.md").read_text(encoding="utf-8")
 
     # check-prerequisites.bat covers virtualization, WSL2, Docker, 3 GB RAM warning, ports, PG.
@@ -173,6 +175,12 @@ def test_launchers_prereq_script_and_setup_card_for_8gb_laptop() -> None:
     assert "docker stats --no-stream" in start_bat
     assert "call :build_one backend" in start_bat
     assert "call :build_one frontend" in start_bat
+    assert "--env-file .env.docker build backend" in start_sh
+    assert "--env-file .env.docker build frontend" in start_sh
+    assert "--seed-demo" in start_sh
+    assert "Spoon-Fed Installation Guide" in readme
+    assert "start-prepai-docker.bat" in readme
+    assert "bash start-prepai-docker.sh" in readme
 
     # 8 GB setup card documents 4 GB build / 3 GB run .wslconfig, 137 handling, and fallback tools.
     for token in ("memory=4GB", "memory=3GB", "wsl --shutdown", "137", "Python 3.11", "Node.js 22", "PostgreSQL 16"):

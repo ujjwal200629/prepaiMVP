@@ -9,6 +9,50 @@ PrepAI is a B2B SaaS career development and employability intelligence platform 
 
 ---
 
+## 🚀 Spoon-Fed Installation Guide
+
+We have made running **PrepAI** incredibly easy. You do not need to install Node.js, Python, databases, or configure environment variables manually. The entire demo ecosystem boots up with one click.
+
+### Step 1: Install Docker Desktop
+
+Before doing anything, you need Docker installed on your computer.
+
+1. Go to: https://www.docker.com/products/docker-desktop/
+2. Download the version for your computer (Windows or Mac/Linux).
+3. Run the installer and finish the setup.
+4. **CRITICAL:** Open the **"Docker Desktop"** application on your computer and leave it running in the background.
+
+*(On an 8 GB RAM Windows laptop: double-click `check-prerequisites.bat` first and set `%USERPROFILE%\.wslconfig` to `4GB` while building, then `3GB` while running — see [8 GB Laptop Setup Card](docs/DOCKER_LAPTOP_SETUP_CARD.md) and Section 5 below.)*
+
+### Step 2: Download the Project
+
+1. Select the **`docker/one-click`** branch on GitHub and click **Code -> Download ZIP** (and extract it), **or** run:
+   ```bash
+   git clone -b docker/one-click https://github.com/ujjwal200629/prepaiMVP.git
+   ```
+2. Open the **`prepaiMVP`** folder you just downloaded.
+
+### Step 3: Run the Setup File
+
+**For Windows Users:**
+
+1. Inside the folder, find the file named `start-prepai-docker.bat` (it might just show up as `start-prepai-docker` with a gear/window icon).
+2. **Double-click it.**
+3. A terminal window will open. It automatically generates local secrets (`.env.docker`), builds the backend and frontend sequentially on first run, starts PostgreSQL, runs migrations, and injects synthetic demo data (~67 students across 4 departments), displaying the **one-session demo credentials** right in that window.
+4. *Wait ~20–45 seconds once built* (first build takes ~5–10 minutes, or pre-build with `build-prepai-docker.bat`). The script will automatically open `http://localhost:3000` in your browser when ready (keep the terminal window open to copy the session password; double-click `stop-prepai-docker.bat` when finished).
+
+**For Mac/Linux Users:**
+
+1. Open your terminal and navigate to the `prepaiMVP` folder.
+2. Run this command:
+   ```bash
+   bash start-prepai-docker.sh
+   ```
+
+> *(Demo-only configuration: runs with `APP_ENV=development` on `http://localhost:3000`. Not a production deployment.)*
+
+---
+
 ## 1. Confirmed Decisions & Unverified Assumptions
 
 | Item | Confirmed Decision / Status |
