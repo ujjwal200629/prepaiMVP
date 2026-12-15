@@ -76,6 +76,10 @@ if [[ "$ENV_VALID" -eq 0 ]]; then
     echo "JWT_SECRET_KEY=$(hex_secret 32)"
     echo "OTP_HMAC_SECRET=$(hex_secret 32)"
   } > .env.docker
+  if docker volume inspect prepai-demo_prepai_pgdata >/dev/null 2>&1; then
+    echo "[INFO] Resetting previous prepai-demo database volume to match new .env.docker credentials..."
+    docker compose -p prepai-demo down -v --remove-orphans >/dev/null 2>&1 || true
+  fi
 else
   echo "[1/5] Using existing .env.docker."
 fi

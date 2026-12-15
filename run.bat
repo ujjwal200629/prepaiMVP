@@ -204,8 +204,16 @@ echo   run.bat rebuild   Pre-build/rebuild backend and frontend images sequentia
 exit /b 0
 
 :ensure_env_file
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $p=Join-Path (Get-Location) '.env.docker'; $req=@('POSTGRES_PASSWORD','PREPAI_MIGRATOR_PASSWORD','PREPAI_APP_PASSWORD','PREPAI_PLATFORM_PASSWORD','JWT_SECRET_KEY','OTP_HMAC_SECRET'); $valid=$false; if (Test-Path $p) { $map=@{}; foreach ($ln in (Get-Content $p -ErrorAction SilentlyContinue)) { if ($ln -match '^\s*([A-Z0-9_]+)\s*=\s*([0-9A-Za-z]+)\s*$') { $map[$matches[1]]=$matches[2] } }; $valid=$true; foreach ($k in $req) { if (-not $map.ContainsKey($k) -or $map[$k].Length -lt 32) { $valid=$false; break } } }; if ($valid) { Write-Host '      Using existing .env.docker.'; exit 0 }; function Hex([int]$n){ $b=New-Object byte[] $n; $rng=[System.Security.Cryptography.RandomNumberGenerator]::Create(); try { $rng.GetBytes($b) } finally { $rng.Dispose() }; [System.BitConverter]::ToString($b).Replace('-','').ToLowerInvariant() }; $hadExisting=(Test-Path $p); $lines=[string[]]@('# Auto-generated local Docker demo secrets (never commit)'; ('POSTGRES_PASSWORD=' + (Hex 24)); ('PREPAI_MIGRATOR_PASSWORD=' + (Hex 24)); ('PREPAI_APP_PASSWORD=' + (Hex 24)); ('PREPAI_PLATFORM_PASSWORD=' + (Hex 24)); ('JWT_SECRET_KEY=' + (Hex 32)); ('OTP_HMAC_SECRET=' + (Hex 32))); [System.IO.File]::WriteAllLines($p, $lines, (New-Object System.Text.UTF8Encoding($false))); if ($hadExisting) { Write-Host '      Regenerated incomplete .env.docker (git-ignored; secrets kept off console).' } else { Write-Host '      Generated fresh .env.docker (git-ignored; secrets kept off console).' }"
-exit /b %ERRORLEVEL%
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $p=Join-Path (Get-Location) '.env.docker'; $req=@('POSTGRES_PASSWORD','PREPAI_MIGRATOR_PASSWORD','PREPAI_APP_PASSWORD','PREPAI_PLATFORM_PASSWORD','JWT_SECRET_KEY','OTP_HMAC_SECRET'); $valid=$false; if (Test-Path $p) { $map=@{}; foreach ($ln in (Get-Content $p -ErrorAction SilentlyContinue)) { if ($ln -match '^\s*([A-Z0-9_]+)\s*=\s*([0-9A-Za-z]+)\s*$') { $map[$matches[1]]=$matches[2] } }; $valid=$true; foreach ($k in $req) { if (-not $map.ContainsKey($k) -or $map[$k].Length -lt 32) { $valid=$false; break } } }; if ($valid) { Write-Host '      Using existing .env.docker.'; exit 0 }; function Hex([int]$n){ $b=New-Object byte[] $n; $rng=[System.Security.Cryptography.RandomNumberGenerator]::Create(); try { $rng.GetBytes($b) } finally { $rng.Dispose() }; [System.BitConverter]::ToString($b).Replace('-','').ToLowerInvariant() }; $hadExisting=(Test-Path $p); $lines=[string[]]@('# Auto-generated local Docker demo secrets (never commit)'; ('POSTGRES_PASSWORD=' + (Hex 24)); ('PREPAI_MIGRATOR_PASSWORD=' + (Hex 24)); ('PREPAI_APP_PASSWORD=' + (Hex 24)); ('PREPAI_PLATFORM_PASSWORD=' + (Hex 24)); ('JWT_SECRET_KEY=' + (Hex 32)); ('OTP_HMAC_SECRET=' + (Hex 32))); [System.IO.File]::WriteAllLines($p, $lines, (New-Object System.Text.UTF8Encoding($false))); if ($hadExisting) { Write-Host '      Regenerated incomplete .env.docker (git-ignored; secrets kept off console).' } else { Write-Host '      Generated fresh .env.docker (git-ignored; secrets kept off console).' }; exit 2"
+set "ENV_RC=%ERRORLEVEL%"
+if "%ENV_RC%"=="0" exit /b 0
+if not "%ENV_RC%"=="2" exit /b %ENV_RC%
+docker volume inspect prepai-demo_prepai_pgdata >nul 2>&1
+if not errorlevel 1 (
+    echo [INFO] Resetting previous prepai-demo database volume to match new .env.docker credentials...
+    docker compose -p prepai-demo down -v --remove-orphans >nul 2>&1
+)
+exit /b 0
 
 :build_one
 set "SVC_NAME=%~1"

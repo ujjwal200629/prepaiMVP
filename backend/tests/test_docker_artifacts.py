@@ -211,7 +211,7 @@ def test_run_bat_generates_and_repairs_valid_env_docker(tmp_path: Path) -> None:
     # 1. Seed a malformed split-line .env.docker (simulating the earlier bug) and run repair.
     env_file.write_text("# header\nPOSTGRES_PASSWORD=\ndeadbeef\n", encoding="utf-8")
     res = _run(["cmd", "/c", str(bat_file)], cwd=tmp_path)
-    assert res.returncode == 0, res.stderr
+    assert res.returncode == 2, res.stderr
     assert "Regenerated incomplete .env.docker" in res.stdout
 
     # 2. Verify every required secret is a single-line non-empty hex string (no split lines).
@@ -265,3 +265,12 @@ def test_docker_seed_demo_points_to_existing_catalog_seed_dir() -> None:
     seed_script = (BACKEND_DIR / "scripts" / "docker_seed_demo.py").read_text(encoding="utf-8")
     assert '"content_seeds" / "data_analyst"' in seed_script
     assert (BACKEND_DIR / "content_seeds" / "data_analyst" / "skills_v1.json").is_file()
+
+
+def test_fresh_env_resets_stale_prepai_demo_volume() -> None:
+    run_bat = (REPO_ROOT / "run.bat").read_text(encoding="utf-8")
+    run_sh = (REPO_ROOT / "run.sh").read_text(encoding="utf-8")
+    assert "prepai-demo_prepai_pgdata" in run_bat
+    assert "docker compose -p prepai-demo down -v" in run_bat
+    assert "prepai-demo_prepai_pgdata" in run_sh
+    assert "docker compose -p prepai-demo down -v" in run_sh
