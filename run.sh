@@ -4,6 +4,12 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
 
+if [[ ! -f "docker-compose.yml" ]]; then
+  echo "[ERROR] docker-compose.yml not found in $SCRIPT_DIR."
+  echo "        Extract the full ZIP folder first and run run.sh from inside it."
+  exit 1
+fi
+
 ACTION="${1:-start}"
 
 if [[ "$ACTION" == "stop" ]]; then
