@@ -17,7 +17,10 @@ COPY next.config.ts tsconfig.json ./
 COPY src ./src
 
 ARG BACKEND_INTERNAL_URL=http://backend:8000
+ARG BUILD_NODE_OPTIONS=--max-old-space-size=1536
 ENV BACKEND_INTERNAL_URL=${BACKEND_INTERNAL_URL} \
+    NODE_OPTIONS=${BUILD_NODE_OPTIONS} \
+    UV_THREADPOOL_SIZE=2 \
     NEXT_TELEMETRY_DISABLED=1 \
     NODE_ENV=production
 
@@ -31,6 +34,7 @@ WORKDIR /app
 ARG BACKEND_INTERNAL_URL=http://backend:8000
 ENV NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \
+    NODE_OPTIONS=--max-old-space-size=384 \
     HOSTNAME=0.0.0.0 \
     PORT=3000 \
     HOME=/tmp \

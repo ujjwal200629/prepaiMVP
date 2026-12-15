@@ -21,9 +21,10 @@ echo [1/6] Checking system memory and local services...
 for /f "usebackq delims=" %%M in (`powershell -NoProfile -Command "$os=Get-CimInstance Win32_OperatingSystem; [math]::Round($os.FreePhysicalMemory / 1024)"`) do set "FREE_RAM_MB=%%M"
 echo       Free physical RAM: %FREE_RAM_MB% MB
 if defined FREE_RAM_MB (
-    if %FREE_RAM_MB% LSS 2048 (
-        echo [WARNING] Free RAM is below 2048 MB - %FREE_RAM_MB% MB available.
-        echo           Close unused apps if startup is slow, and verify %%USERPROFILE%%\.wslconfig caps memory=3GB.
+    if %FREE_RAM_MB% LSS 3072 (
+        echo [WARNING] Free RAM is below 3072 MB - %FREE_RAM_MB% MB available.
+        echo           Close unused apps before continuing. On an 8 GB laptop, verify
+        echo           %%USERPROFILE%%\.wslconfig caps memory=3GB when running PrepAI.
     )
 )
 
@@ -44,14 +45,11 @@ if "%STACK_ALREADY_UP%"=="1" (
 )
 
 echo [2/6] Checking ports 3000 and 8000...
-set "PORT_CONFLICT="
-for /f "usebackq delims=" %%P in (`powershell -NoProfile -Command "$ports=@(3000,8000); $hits=Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object { $ports -contains $_.LocalPort } | Select-Object LocalPort, OwningProcess -Unique; if ($hits) { $msgs=foreach($h in $hits){ $pname=(Get-Process -Id $h.OwningProcess -ErrorAction SilentlyContinue).ProcessName; 'port ' + $h.LocalPort + ' in use by PID ' + $h.OwningProcess + ' (' + $pname + ')' }; $msgs -join '; ' }"`) do set "PORT_CONFLICT=%%P"
-if defined PORT_CONFLICT goto :err_port_in_use
+powershell -NoProfile -Command "$ports=@(3000,8000); $hits=@(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object { $ports -contains $_.LocalPort } | Select-Object LocalPort, OwningProcess -Unique); if ($hits.Count -gt 0) { $msgs=foreach($h in $hits){ $pname=(Get-Process -Id $h.OwningProcess -ErrorAction SilentlyContinue).ProcessName; 'port ' + $h.LocalPort + ' in use by PID ' + $h.OwningProcess + ' [' + $pname + ']' }; Write-Host ('[ERROR] Cannot start PrepAI because required port(s) are already occupied:'); Write-Host ('        ' + ($msgs -join '; ')); exit 1 }"
+if errorlevel 1 goto :err_port_in_use
 goto :ensure_env_msg
 
 :err_port_in_use
-echo [ERROR] Cannot start PrepAI because required port^(s^) are already occupied:
-echo         %PORT_CONFLICT%
 echo         If you started the non-Docker fallback launcher, close its windows first,
 echo         or stop the conflicting process before retrying.
 echo.
@@ -72,17 +70,24 @@ if not exist ".env.docker" (
 
 if "%STACK_ALREADY_UP%"=="1" goto :wait_health
 
-set "NEED_BUILD=0"
+set "NEED_BE_BUILD=0"
+set "NEED_FE_BUILD=0"
 docker image inspect prepai-backend:demo >nul 2>&1
-if errorlevel 1 set "NEED_BUILD=1"
+if errorlevel 1 set "NEED_BE_BUILD=1"
 docker image inspect prepai-frontend:demo >nul 2>&1
-if errorlevel 1 set "NEED_BUILD=1"
+if errorlevel 1 set "NEED_FE_BUILD=1"
 
-if "%NEED_BUILD%"=="1" (
-    echo [4/6] First-time Docker image build ^(pre-build anytime with build-prepai-docker.bat^)...
-    docker compose --env-file .env.docker build
+if "%NEED_BE_BUILD%"=="1" (
+    echo [4/6] Building missing backend image sequentially...
+    call :build_one backend
     if errorlevel 1 goto :err_compose_fail
-) else (
+)
+if "%NEED_FE_BUILD%"=="1" (
+    echo [4/6] Building missing frontend image sequentially ^(pre-build anytime with build-prepai-docker.bat^)...
+    call :build_one frontend
+    if errorlevel 1 goto :err_compose_fail
+)
+if "%NEED_BE_BUILD%"=="0" if "%NEED_FE_BUILD%"=="0" (
     echo [4/6] Pre-built images found; skipping build.
 )
 
@@ -105,6 +110,12 @@ if errorlevel 1 goto :err_seed_fail
 for /f "usebackq delims=" %%T in (`powershell -NoProfile -Command "[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()"`) do set "LAUNCH_END=%%T"
 set /a LAUNCH_ELAPSED=LAUNCH_END - LAUNCH_START
 
+echo Live container memory usage:
+powershell -NoProfile -Command "$ids=@(docker ps --filter 'label=com.docker.compose.project=prepai-demo' -q 2>$null); if ($ids) { docker stats --no-stream --format 'table {{.Name}}\t{{.MemUsage}}\t{{.MemPerc}}\t{{.CPUPerc}}' $ids }"
+echo.
+echo [8 GB RAM REMINDER] Close unused background apps and keep ONLY ONE browser
+echo                     window open during the demo so Windows stays responsive.
+echo.
 echo PrepAI is ready at http://localhost:3000 (started in %LAUNCH_ELAPSED%s).
 echo Keep this window open if you need to copy the one-session demo password above.
 echo Run stop-prepai-docker.bat when finished.
@@ -116,16 +127,38 @@ if not "%PREPAI_LAUNCHER_HEADLESS%"=="1" (
 )
 exit /b 0
 
+:build_one
+set "SVC_NAME=%~1"
+set "B_LOG=%TEMP%\prepai-start-build-%SVC_NAME%.log"
+if exist "%B_LOG%" del /q "%B_LOG%" >nul 2>&1
+powershell -NoProfile -ExecutionPolicy Bypass -Command "& docker compose --env-file .env.docker build %SVC_NAME% 2>&1 | Tee-Object -FilePath '%B_LOG%'; exit $LASTEXITCODE"
+set "B_RC=%ERRORLEVEL%"
+if "%B_RC%"=="0" (
+    if exist "%B_LOG%" del /q "%B_LOG%" >nul 2>&1
+    exit /b 0
+)
+set "B_OOM=0"
+if "%B_RC%"=="137" set "B_OOM=1"
+for /f "usebackq delims=" %%H in (`powershell -NoProfile -Command "if (Test-Path '%B_LOG%') { $txt = Get-Content '%B_LOG%' -Raw -ErrorAction SilentlyContinue; if ($txt -match 'exit code:\s*137|\b137\b|Killed|out of memory|\bOOM\b|Allocation failed|JavaScript heap|Cannot allocate memory') { '1' } else { '0' } } else { '0' }"`) do set "B_OOM=%%H"
+if exist "%B_LOG%" del /q "%B_LOG%" >nul 2>&1
+if "%B_OOM%"=="1" (
+    echo.
+    echo [OUT OF MEMORY] Build of %SVC_NAME% was killed ^(exit code 137 / OOM^).
+    echo                 Set %%USERPROFILE%%\.wslconfig to memory=4GB, run wsl --shutdown,
+    echo                 restart Docker Desktop, run build-prepai-docker.bat, then lower memory=3GB.
+)
+exit /b %B_RC%
+
 :err_no_docker
 echo [ERROR] Docker CLI is not installed or not on PATH.
-echo         Install Docker Desktop for Windows with WSL2 enabled, then retry.
+echo         Run check-prerequisites.bat or install Docker Desktop for Windows with WSL2 enabled.
 echo.
 if not "%PREPAI_LAUNCHER_HEADLESS%"=="1" pause
 exit /b 1
 
 :err_docker_stopped
 echo [ERROR] Docker Desktop is not running.
-echo         Please launch Docker Desktop, wait until its status says "Engine running",
+echo         Please launch Docker Desktop, wait until its status says Engine running,
 echo         and double-click start-prepai-docker.bat again.
 echo.
 if not "%PREPAI_LAUNCHER_HEADLESS%"=="1" pause

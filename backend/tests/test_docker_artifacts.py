@@ -88,6 +88,7 @@ def test_dockerfiles_are_multistage_non_root_with_healthcheck_and_pinned_deps() 
     assert "0.0.0.0" in backend_df
     assert "http://backend:8000" in frontend_df
     assert "127.0.0.1:8000" not in frontend_df
+    assert "--max-old-space-size=" in frontend_df
     assert not re.search(r"(?im)^COPY\s+[^\n]*\.env", backend_df)
     assert not re.search(r"(?im)^COPY\s+[^\n]*\.env", frontend_df)
 
@@ -150,3 +151,29 @@ def test_compose_hardening_ports_limits_and_least_privilege() -> None:
     # Privileged migration credentials live strictly inside one-shot migrate & db-init.
     mig_env = services["migrate"]["environment"]
     assert "prepai_migrator:" in mig_env["MIGRATION_DATABASE_URL"]
+
+
+def test_launchers_prereq_script_and_setup_card_for_8gb_laptop() -> None:
+    prereq = (REPO_ROOT / "check-prerequisites.bat").read_text(encoding="utf-8")
+    build_bat = (REPO_ROOT / "build-prepai-docker.bat").read_text(encoding="utf-8")
+    start_bat = (REPO_ROOT / "start-prepai-docker.bat").read_text(encoding="utf-8")
+    setup_card = (REPO_ROOT / "docs" / "DOCKER_LAPTOP_SETUP_CARD.md").read_text(encoding="utf-8")
+
+    # check-prerequisites.bat covers virtualization, WSL2, Docker, 3 GB RAM warning, ports, PG.
+    for token in ("VirtualizationFirmwareEnabled", "wsl.exe --status", "3072", "3000, 8000, 5432, 5433", "postgresql*"):
+        assert token in prereq
+
+    # Sequential builds (no parallel build) + exit 137/OOM messaging + 3 GB warning + docker stats.
+    assert "build %TARGET_SVC%" in build_bat
+    assert "call :run_build backend" in build_bat
+    assert "call :run_build frontend" in build_bat
+    assert "137" in build_bat
+    assert "docker compose --env-file .env.docker build\r\n" not in build_bat
+    assert "3072" in start_bat
+    assert "docker stats --no-stream" in start_bat
+    assert "call :build_one backend" in start_bat
+    assert "call :build_one frontend" in start_bat
+
+    # 8 GB setup card documents 4 GB build / 3 GB run .wslconfig, 137 handling, and fallback tools.
+    for token in ("memory=4GB", "memory=3GB", "wsl --shutdown", "137", "Python 3.11", "Node.js 22", "PostgreSQL 16"):
+        assert token in setup_card

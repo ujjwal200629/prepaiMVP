@@ -5,35 +5,46 @@ cd /d "%~dp0"
 title PrepAI - Non-Docker Local Fallback Launcher
 echo ============================================================================
 echo   PrepAI - Local Fallback Launcher (Non-Docker)
-echo   Uses local PostgreSQL 16 (port 5433), root .venv, and built Next.js app.
+echo   Requires: Python 3.11 (.venv), Node 22, PostgreSQL 16 on port 5433.
 echo ============================================================================
 echo.
 
 if not exist ".venv\Scripts\uvicorn.exe" (
     echo [ERROR] Local Python virtual environment not found at .venv\Scripts\uvicorn.exe.
-    pause
+    echo         Create Python 3.11 .venv and install backend\requirements.txt ^(see README Section 5^).
+    if not "%PREPAI_LAUNCHER_HEADLESS%"=="1" pause
+    exit /b 1
+)
+where node >nul 2>&1
+if errorlevel 1 (
+    echo [ERROR] Node.js was not found in PATH. Install Node.js 22 LTS first.
+    if not "%PREPAI_LAUNCHER_HEADLESS%"=="1" pause
+    exit /b 1
+)
+if not exist "backend\.env" (
+    echo [ERROR] backend\.env is missing. Copy backend\.env.example to backend\.env and configure it.
+    if not "%PREPAI_LAUNCHER_HEADLESS%"=="1" pause
     exit /b 1
 )
 if not exist "frontend\.next\BUILD_ID" (
     echo [ERROR] Built Next.js output not found in frontend\.next.
-    echo         Run "npm run build" inside d:\prepaiMVP\frontend first.
-    pause
+    echo         Run "npm run build" inside frontend\ first.
+    if not "%PREPAI_LAUNCHER_HEADLESS%"=="1" pause
     exit /b 1
 )
 
-set "PORT_CONFLICT="
-for /f "usebackq delims=" %%P in (`powershell -NoProfile -Command "$ports=@(3000,8000); $hits=Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object { $ports -contains $_.LocalPort } | Select-Object LocalPort, OwningProcess -Unique; if ($hits) { $msgs=foreach($h in $hits){ $pname=(Get-Process -Id $h.OwningProcess -ErrorAction SilentlyContinue).ProcessName; 'port ' + $h.LocalPort + ' in use by PID ' + $h.OwningProcess + ' (' + $pname + ')' }; $msgs -join '; ' }"`) do set "PORT_CONFLICT=%%P"
-if defined PORT_CONFLICT (
-    echo [ERROR] Required port^(s^) already in use: %PORT_CONFLICT%
+powershell -NoProfile -Command "$ports=@(3000,8000); $hits=@(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object { $ports -contains $_.LocalPort } | Select-Object LocalPort, OwningProcess -Unique); if ($hits.Count -gt 0) { $msgs=foreach($h in $hits){ $pname=(Get-Process -Id $h.OwningProcess -ErrorAction SilentlyContinue).ProcessName; 'port ' + $h.LocalPort + ' in use by PID ' + $h.OwningProcess + ' [' + $pname + ']' }; Write-Host ('[ERROR] Required port(s) already in use: ' + ($msgs -join '; ')); exit 1 }"
+if errorlevel 1 (
     echo         If Docker PrepAI is running, run stop-prepai-docker.bat first.
-    pause
+    if not "%PREPAI_LAUNCHER_HEADLESS%"=="1" pause
     exit /b 1
 )
 
+set "PG16_STATUS=MISSING"
 for /f "usebackq delims=" %%S in (`powershell -NoProfile -Command "$s=Get-Service postgresql-x64-16 -ErrorAction SilentlyContinue; if ($s) { $s.Status } else { 'MISSING' }"`) do set "PG16_STATUS=%%S"
 if /I not "%PG16_STATUS%"=="Running" (
     echo [WARNING] Service postgresql-x64-16 status is "%PG16_STATUS%".
-    echo           Local backend requires PostgreSQL 16 running on 127.0.0.1:5433.
+    echo           Local backend expects PostgreSQL 16 running on 127.0.0.1:5433.
 )
 
 echo [1/3] Running Alembic migrations locally...
@@ -42,7 +53,7 @@ pushd backend
 if errorlevel 1 (
     popd
     echo [ERROR] alembic upgrade head failed. Check backend\.env and PostgreSQL 16 on port 5433.
-    pause
+    if not "%PREPAI_LAUNCHER_HEADLESS%"=="1" pause
     exit /b 1
 )
 popd
@@ -59,9 +70,9 @@ if errorlevel 1 (
     echo           Check the opened Backend and Frontend windows.
 ) else (
     echo PrepAI local servers are ready at http://localhost:3000.
-    start "" "http://localhost:3000"
+    if not "%PREPAI_LAUNCHER_HEADLESS%"=="1" start "" "http://localhost:3000"
 )
 
 echo Close the two opened PrepAI server windows when done.
-pause
+if not "%PREPAI_LAUNCHER_HEADLESS%"=="1" pause
 exit /b 0
