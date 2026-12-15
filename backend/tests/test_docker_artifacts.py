@@ -332,11 +332,15 @@ def test_run_bat_no_powershell_fallback_runs_in_cmd_mode(tmp_path: Path) -> None
     run_bat_text = (REPO_ROOT / "run.bat").read_text(encoding="utf-8")
     assert ":ensure_env_file_cmd" in run_bat_text
     assert ":wait_health_cmd" in run_bat_text
+    assert '%PS_CMD% -NoProfile -Command "exit 0"' in run_bat_text
 
-    # Simulate a Windows laptop where neither WindowsPowerShell nor pwsh.exe exists.
+    # Simulate a Windows laptop where PowerShell exists/is set, fails at runtime,
+    # and run.bat automatically falls back to pure cmd mode.
+    target = 'if defined PS_CMD (\n    %PS_CMD% -NoProfile -Command "exit 0" >nul 2>&1'
+    assert target in run_bat_text
     patched = run_bat_text.replace(
-        'if not exist "docker-compose.yml" (',
-        'set "PS_CMD="\r\nif not exist "docker-compose.yml" (',
+        target,
+        'set "PS_CMD=failing_ps_stub_cmd"\n' + target,
         1,
     )
     copy_bat = tmp_path / "run_nops.bat"
