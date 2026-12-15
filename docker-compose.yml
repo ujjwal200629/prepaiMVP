@@ -17,7 +17,7 @@ services:
       - no-new-privileges:true
     environment:
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run start-prepai-docker.bat to generate .env.docker}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run run.bat to generate .env.docker}
       POSTGRES_DB: postgres
       PGDATA: /var/lib/postgresql/data/pgdata
     volumes:
@@ -60,10 +60,10 @@ services:
       POSTGRES_PORT: "5432"
       POSTGRES_ADMIN_USER: postgres
       PREPAI_DB_NAME: prepai_dev
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run start-prepai-docker.bat to generate .env.docker}
-      PREPAI_MIGRATOR_PASSWORD: ${PREPAI_MIGRATOR_PASSWORD:?Run start-prepai-docker.bat to generate .env.docker}
-      PREPAI_APP_PASSWORD: ${PREPAI_APP_PASSWORD:?Run start-prepai-docker.bat to generate .env.docker}
-      PREPAI_PLATFORM_PASSWORD: ${PREPAI_PLATFORM_PASSWORD:?Run start-prepai-docker.bat to generate .env.docker}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run run.bat to generate .env.docker}
+      PREPAI_MIGRATOR_PASSWORD: ${PREPAI_MIGRATOR_PASSWORD:?Run run.bat to generate .env.docker}
+      PREPAI_APP_PASSWORD: ${PREPAI_APP_PASSWORD:?Run run.bat to generate .env.docker}
+      PREPAI_PLATFORM_PASSWORD: ${PREPAI_PLATFORM_PASSWORD:?Run run.bat to generate .env.docker}
     command: ["python", "scripts/docker_db_init.py"]
     mem_limit: 256m
     logging:
@@ -93,12 +93,12 @@ services:
         condition: service_completed_successfully
     environment:
       APP_ENV: development
-      DATABASE_URL: postgresql+psycopg://prepai_app:${PREPAI_APP_PASSWORD:?Run start-prepai-docker.bat to generate .env.docker}@postgres:5432/prepai_dev
-      PLATFORM_DATABASE_URL: postgresql+psycopg://prepai_platform:${PREPAI_PLATFORM_PASSWORD:?Run start-prepai-docker.bat to generate .env.docker}@postgres:5432/prepai_dev
-      MIGRATION_DATABASE_URL: postgresql+psycopg://prepai_migrator:${PREPAI_MIGRATOR_PASSWORD:?Run start-prepai-docker.bat to generate .env.docker}@postgres:5432/prepai_dev
-      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Run start-prepai-docker.bat to generate .env.docker}
+      DATABASE_URL: postgresql+psycopg://prepai_app:${PREPAI_APP_PASSWORD:?Run run.bat to generate .env.docker}@postgres:5432/prepai_dev
+      PLATFORM_DATABASE_URL: postgresql+psycopg://prepai_platform:${PREPAI_PLATFORM_PASSWORD:?Run run.bat to generate .env.docker}@postgres:5432/prepai_dev
+      MIGRATION_DATABASE_URL: postgresql+psycopg://prepai_migrator:${PREPAI_MIGRATOR_PASSWORD:?Run run.bat to generate .env.docker}@postgres:5432/prepai_dev
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Run run.bat to generate .env.docker}
       OTP_ACTIVE_KID: k1
-      OTP_HMAC_KEYS: '{"k1":"${OTP_HMAC_SECRET:?Run start-prepai-docker.bat to generate .env.docker}"}'
+      OTP_HMAC_KEYS: '{"k1":"${OTP_HMAC_SECRET:?Run run.bat to generate .env.docker}"}'
     command:
       - sh
       - -c
@@ -135,18 +135,18 @@ services:
       APP_ENV: development
       APP_NAME: PrepAI API
       LOG_LEVEL: INFO
-      DATABASE_URL: postgresql+psycopg://prepai_app:${PREPAI_APP_PASSWORD:?Run start-prepai-docker.bat to generate .env.docker}@postgres:5432/prepai_dev
-      PLATFORM_DATABASE_URL: postgresql+psycopg://prepai_platform:${PREPAI_PLATFORM_PASSWORD:?Run start-prepai-docker.bat to generate .env.docker}@postgres:5432/prepai_dev
+      DATABASE_URL: postgresql+psycopg://prepai_app:${PREPAI_APP_PASSWORD:?Run run.bat to generate .env.docker}@postgres:5432/prepai_dev
+      PLATFORM_DATABASE_URL: postgresql+psycopg://prepai_platform:${PREPAI_PLATFORM_PASSWORD:?Run run.bat to generate .env.docker}@postgres:5432/prepai_dev
       # Runtime backend receives only prepai_app here (never prepai_migrator) so startup
       # dev migration currency check can read alembic_version via SELECT grant.
-      MIGRATION_DATABASE_URL: postgresql+psycopg://prepai_app:${PREPAI_APP_PASSWORD:?Run start-prepai-docker.bat to generate .env.docker}@postgres:5432/prepai_dev
+      MIGRATION_DATABASE_URL: postgresql+psycopg://prepai_app:${PREPAI_APP_PASSWORD:?Run run.bat to generate .env.docker}@postgres:5432/prepai_dev
       CORS_ALLOWED_ORIGINS: '["http://localhost:3000","http://127.0.0.1:3000"]'
       TRUST_PROXY_HEADERS: "false"
       COOKIE_SAMESITE: lax
       COOKIE_SECURE: "false"
-      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Run start-prepai-docker.bat to generate .env.docker}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Run run.bat to generate .env.docker}
       OTP_ACTIVE_KID: k1
-      OTP_HMAC_KEYS: '{"k1":"${OTP_HMAC_SECRET:?Run start-prepai-docker.bat to generate .env.docker}"}'
+      OTP_HMAC_KEYS: '{"k1":"${OTP_HMAC_SECRET:?Run run.bat to generate .env.docker}"}'
     mem_limit: 512m
     logging:
       driver: json-file

@@ -1,6 +1,6 @@
 @echo off
 setlocal EnableExtensions
-cd /d "%~dp0"
+cd /d "%~dp0\..\.."
 
 title PrepAI - Non-Docker Local Fallback Launcher
 echo ============================================================================
@@ -35,7 +35,7 @@ if not exist "frontend\.next\BUILD_ID" (
 
 powershell -NoProfile -Command "$ports=@(3000,8000); $hits=@(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object { $ports -contains $_.LocalPort } | Select-Object LocalPort, OwningProcess -Unique); if ($hits.Count -gt 0) { $msgs=foreach($h in $hits){ $pname=(Get-Process -Id $h.OwningProcess -ErrorAction SilentlyContinue).ProcessName; 'port ' + $h.LocalPort + ' in use by PID ' + $h.OwningProcess + ' [' + $pname + ']' }; Write-Host ('[ERROR] Required port(s) already in use: ' + ($msgs -join '; ')); exit 1 }"
 if errorlevel 1 (
-    echo         If Docker PrepAI is running, run stop-prepai-docker.bat first.
+    echo         If Docker PrepAI is running, run: run.bat stop
     if not "%PREPAI_LAUNCHER_HEADLESS%"=="1" pause
     exit /b 1
 )
@@ -59,10 +59,10 @@ if errorlevel 1 (
 popd
 
 echo [2/3] Launching local FastAPI backend (127.0.0.1:8000)...
-start "PrepAI Backend (Local)" /D "%~dp0backend" cmd /k "..\.venv\Scripts\uvicorn.exe app.main:create_app --factory --host 127.0.0.1 --port 8000"
+start "PrepAI Backend (Local)" /D "%CD%\backend" cmd /k "..\.venv\Scripts\uvicorn.exe app.main:create_app --factory --host 127.0.0.1 --port 8000"
 
 echo [3/3] Launching local Next.js frontend (localhost:3000)...
-start "PrepAI Frontend (Local)" /D "%~dp0frontend" cmd /k "npm run start"
+start "PrepAI Frontend (Local)" /D "%CD%\frontend" cmd /k "npm run start"
 
 powershell -NoProfile -Command "$deadline=(Get-Date).AddSeconds(45); while ((Get-Date) -lt $deadline) { try { $r1=Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:8000/api/v1/health' -TimeoutSec 2; $r2=Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:3000/' -TimeoutSec 2; if ($r1.StatusCode -eq 200 -and $r2.StatusCode -eq 200) { exit 0 } } catch {}; Start-Sleep -Seconds 2 }; exit 1"
 if errorlevel 1 (

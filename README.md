@@ -22,31 +22,31 @@ Before doing anything, you need Docker installed on your computer.
 3. Run the installer and finish the setup.
 4. **CRITICAL:** Open the **"Docker Desktop"** application on your computer and leave it running in the background.
 
-*(On an 8 GB RAM Windows laptop: double-click `check-prerequisites.bat` first and set `%USERPROFILE%\.wslconfig` to `4GB` while building, then `3GB` while running — see [8 GB Laptop Setup Card](docs/DOCKER_LAPTOP_SETUP_CARD.md) and Section 5 below.)*
+*(On an 8 GB RAM Windows laptop: see [8 GB Laptop Setup Card](docs/DOCKER_LAPTOP_SETUP_CARD.md) or run `run.bat check` first to verify virtualization, WSL2, RAM, and ports.)*
 
 ### Step 2: Download the Project
 
-1. Select the **`docker/one-click`** branch on GitHub and click **Code -> Download ZIP** (and extract it), **or** run:
+1. Download this repository (either select the **`docker/one-click`** branch on GitHub -> **Code -> Download ZIP** and extract it, **or** run):
    ```bash
    git clone -b docker/one-click https://github.com/ujjwal200629/prepaiMVP.git
    ```
-2. Open the **`prepaiMVP`** folder you just downloaded.
+2. Open the extracted **`prepaiMVP`** folder you just downloaded.
 
 ### Step 3: Run the Setup File
 
 **For Windows Users:**
 
-1. Inside the folder, find the file named `start-prepai-docker.bat` (it might just show up as `start-prepai-docker` with a gear/window icon).
+1. Inside the folder, find the single file named `run.bat` (it might just show up as `run` with a gear/window icon).
 2. **Double-click it.**
-3. A terminal window will open. It automatically generates local secrets (`.env.docker`), builds the backend and frontend sequentially on first run, starts PostgreSQL, runs migrations, and injects synthetic demo data (~67 students across 4 departments), displaying the **one-session demo credentials** right in that window.
-4. *Wait ~20–45 seconds once built* (first build takes ~5–10 minutes, or pre-build with `build-prepai-docker.bat`). The script will automatically open `http://localhost:3000` in your browser when ready (keep the terminal window open to copy the session password; double-click `stop-prepai-docker.bat` when finished).
+3. A terminal window will open. It checks Docker, generates local secrets (`.env.docker`), pulls/builds the app sequentially on first run, starts PostgreSQL, runs migrations, injects synthetic demo data (~67 students across 4 departments), and prints the **one-session demo credentials** right in that window.
+4. *Wait ~20–45 seconds once built* (first build takes ~5–10 minutes). Your browser will automatically open `http://localhost:3000` (keep the terminal window open to copy the session password; stop later with `run.bat stop`).
 
 **For Mac/Linux Users:**
 
 1. Open your terminal and navigate to the `prepaiMVP` folder.
 2. Run this command:
    ```bash
-   bash start-prepai-docker.sh
+   bash run.sh
    ```
 
 > *(Demo-only configuration: runs with `APP_ENV=development` on `http://localhost:3000`. Not a production deployment.)*
@@ -183,31 +183,31 @@ Docker Compose caps runtime containers (`postgres: 512m`, `backend: 512m`, `fron
    ```powershell
    wsl --shutdown
    ```
-3. **After `build-prepai-docker.bat` finishes, lower `.wslconfig` for daily running (`memory=3GB`):**
+3. **After the first build finishes, lower `.wslconfig` for daily running (`memory=3GB`):**
    ```ini
    [wsl2]
    memory=3GB
    swap=1GB
    processors=2
    ```
-   Run `wsl --shutdown` again and reopen Docker Desktop before running `start-prepai-docker.bat`.
+   Run `wsl --shutdown` again and reopen Docker Desktop before running `run.bat`.
 4. *(Optional, if `C:` is nearly full)* Move Docker Desktop's disk image in **Docker Desktop -> Settings -> Resources -> Advanced -> Disk image location** (for example `D:\docker-data`) and click **Apply & restart**.
 
-### Launchers & Timings
-Double-click from the repository root:
-- `check-prerequisites.bat` — Checks virtualization, WSL2, `.wslconfig`, Docker Desktop, free RAM (`< 3 GB` warning), disk space, ports (`3000`, `8000`, `5432`, `5433`), and local PostgreSQL services with plain-English fixes.
-- `build-prepai-docker.bat` — Pulls `postgres:16`, then builds `backend` and `frontend` **one after another** (no parallel builds; Next.js build capped with `NODE_OPTIONS=--max-old-space-size=1536`), detects `exit code 137` / OOM kills with fix steps, and prints duration + image sizes.
-- `start-prepai-docker.bat` — Checks Docker, RAM (`< 3 GB` warning), and ports (`3000`/`8000`), generates random secrets into git-ignored `.env.docker` if missing, starts containers, waits for healthchecks, seeds the synthetic demo cohort with a **one-session ephemeral password** printed only in that console window, prints live `docker stats --no-stream` memory per container, reminds you to keep only one browser window open, and opens `http://localhost:3000`.
-- `status-prepai-docker.bat` — Prints container states, live memory usage (`docker stats --no-stream`), and `/api/v1/health` + `/` HTTP status.
-- `stop-prepai-docker.bat` — Stops the stack (`docker compose down`) and asks explicitly (`y/N`) before deleting the `prepai_pgdata` volume and synthetic demo cohort.
-- `start-prepai.bat` — Non-Docker fallback launcher.
+### Single-File Launcher (`run.bat` / `run.sh`) & Commands
+- Double-click **`run.bat`** (Windows) or run **`bash run.sh`** (Mac/Linux) to run the full end-to-end flow: checks Docker/RAM (`< 3 GB` warning)/ports, generates git-ignored `.env.docker`, pulls `postgres:16` + builds `backend` and `frontend` **sequentially** on first launch (`NODE_OPTIONS=--max-old-space-size=1536`, with exit code `137` OOM guidance), starts containers, seeds the synthetic demo cohort with a one-session ephemeral password printed only in that console window, shows `docker stats --no-stream`, and opens `http://localhost:3000`.
+- Optional subcommands on `run.bat` (from Terminal/PowerShell):
+  - `run.bat stop` — stops containers and asks (`y/N`) before deleting the `prepai_pgdata` volume.
+  - `run.bat status` — container states, live `docker stats --no-stream`, and HTTP health checks.
+  - `run.bat check` — checks BIOS virtualization, WSL2, `.wslconfig`, Docker Desktop, RAM (`< 3 GB` warning), disk space, ports (`3000`, `8000`, `5432`, `5433`), and local PostgreSQL services.
+  - `run.bat rebuild` — sequentially pre-builds/rebuilds `backend` and `frontend`.
+- Fallback non-Docker launcher: `scripts\win\start-prepai-local.bat`.
 
 **Expected timings on an 8 GB Windows laptop** *(unmeasured baseline ranges — verify once built on the target machine)*:
-- **First build (`build-prepai-docker.bat`):** ~5–10 minutes depending on internet and CPU (sequential build avoids parallel RAM spikes).
-- **Normal start (`start-prepai-docker.bat`, images pre-built):** ~20–45 seconds.
+- **First launch / build (`run.bat`):** ~5–10 minutes depending on internet and CPU (sequential build avoids parallel RAM spikes).
+- **Normal start (`run.bat`, images pre-built):** ~20–45 seconds.
 
-### Non-Docker Fallback Prerequisites (`start-prepai.bat`)
-On a fresh Windows laptop without existing local dev tools, `start-prepai.bat` requires:
+### Non-Docker Fallback Prerequisites (`scripts\win\start-prepai-local.bat`)
+On a fresh Windows laptop without existing local dev tools, the non-Docker fallback requires:
 1. **Python 3.11 (64-bit):** create `.venv` at the repo root (`python -m venv .venv`) and install dependencies (`pip install -r backend\requirements.txt`).
 2. **Node.js 22 LTS:** run `npm ci && npm run build` inside `frontend\`.
 3. **PostgreSQL 16** running on port `5433`, initialized with least-privilege roles via `backend\scripts\init_local_db.py`, plus `backend\.env` copied from `backend\.env.example` with strong generated credentials.
@@ -217,17 +217,17 @@ On a fresh Windows laptop without existing local dev tools, `start-prepai.bat` r
 - `postgres` is **internal only** (no host port published); only `127.0.0.1:3000` and `127.0.0.1:8000` are bound locally.
 - `db-init` and `migrate` run as one-shot containers; the long-running `backend` container runs as non-root `prepai_app` (`NOSUPERUSER`, `NOBYPASSRLS`) with `read_only: true`, `cap_drop: [ALL]`, `no-new-privileges`, and never receives `postgres` or `prepai_migrator` passwords.
 
-### Switching Between Docker and Local Fallback (`start-prepai.bat`)
-- Both modes bind `127.0.0.1:3000` and `127.0.0.1:8000`. Always stop one cleanly before starting the other (`stop-prepai-docker.bat` before `start-prepai.bat`, or close the two local CMD server windows before `start-prepai-docker.bat`).
-- Databases never collide: Docker uses its own `postgres:16` container volume (`prepai_pgdata`), while `start-prepai.bat` uses Windows PostgreSQL 16 on `127.0.0.1:5433`. Stop unused local PostgreSQL services on an 8 GB machine when running Docker.
+### Switching Between Docker and Local Fallback (`scripts\win\start-prepai-local.bat`)
+- Both modes bind `127.0.0.1:3000` and `127.0.0.1:8000`. Always stop one cleanly before starting the other (`run.bat stop` before starting local fallback, or close the two local CMD server windows before running `run.bat`).
+- Databases never collide: Docker uses its own `postgres:16` container volume (`prepai_pgdata`), while the local fallback uses Windows PostgreSQL 16 on `127.0.0.1:5433`. Stop unused local PostgreSQL services on an 8 GB machine when running Docker.
 
 ### Troubleshooting
-- **Build killed with exit code `137` / Out of Memory:** Set `%USERPROFILE%\.wslconfig` to `memory=4GB` / `swap=2GB`, run `wsl --shutdown`, restart Docker Desktop, close browsers/IDEs, and re-run `build-prepai-docker.bat`. Lower back to `memory=3GB` afterward.
-- **Port `3000` or `8000` in use:** Run `check-prerequisites.bat` or `Get-NetTCPConnection -LocalPort 3000,8000 -State Listen` in PowerShell, or stop the other launcher first.
+- **Build killed with exit code `137` / Out of Memory:** Set `%USERPROFILE%\.wslconfig` to `memory=4GB` / `swap=2GB`, run `wsl --shutdown`, restart Docker Desktop, close browsers/IDEs, and double-click `run.bat` again. Lower back to `memory=3GB` afterward.
+- **Port `3000` or `8000` in use:** Run `run.bat check` or `Get-NetTCPConnection -LocalPort 3000,8000 -State Listen` in PowerShell, or stop the other launcher first.
 - **Docker Desktop / WSL2 not running:** Ensure BIOS virtualization is enabled (`VT-x` / `AMD-V`), run `wsl --install` in Administrator PowerShell, reboot, start Docker Desktop until `"Engine running"`, then retry.
 - **Out of memory / sluggish laptop while running:** Confirm `%USERPROFILE%\.wslconfig` uses `memory=3GB`, close extra apps/browser tabs, keep a single browser window open, and stop local Windows `postgresql` services.
-- **Container unhealthy or failed to start:** Run `status-prepai-docker.bat` and inspect logs:
+- **Container unhealthy or failed to start:** Run `run.bat status` and inspect logs:
   ```powershell
   docker compose --env-file .env.docker logs --tail=80 backend frontend postgres migrate
   ```
-- **Full reset (clean slate + new secrets):** Run `stop-prepai-docker.bat` and answer `Y` to delete the volume, then optionally delete `.env.docker` before running `start-prepai-docker.bat`.
+- **Full reset (clean slate + new secrets):** Run `run.bat stop` and answer `Y` to delete the volume, then optionally delete `.env.docker` before double-clicking `run.bat`.

@@ -4,22 +4,43 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
 
+ACTION="${1:-start}"
+
+if [[ "$ACTION" == "stop" ]]; then
+  docker info >/dev/null 2>&1 || { echo "[ERROR] Docker is not running."; exit 1; }
+  if [[ -f ".env.docker" ]]; then
+    docker compose --env-file .env.docker down
+  else
+    docker compose -p prepai-demo down
+  fi
+  exit 0
+fi
+
+if [[ "$ACTION" == "status" ]]; then
+  docker info >/dev/null 2>&1 || { echo "[ERROR] Docker is not running."; exit 1; }
+  if [[ -f ".env.docker" ]]; then
+    docker compose --env-file .env.docker ps -a
+  else
+    docker compose -p prepai-demo ps -a
+  fi
+  exit 0
+fi
+
 echo "============================================================================"
-echo "  PrepAI - Local Demo Launcher (Docker, Mac/Linux)"
+echo "  PrepAI - End-to-End Local Demo Installer and Launcher (Mac/Linux)"
 echo "  NOTE: Demo configuration only (APP_ENV=development). Not for production."
 echo "============================================================================"
 echo
 
 if ! command -v docker >/dev/null 2>&1; then
-  echo "[ERROR] Docker CLI is not installed or not on PATH."
-  echo "        Install Docker Desktop from https://www.docker.com/products/docker-desktop/"
+  echo "[ERROR] Docker CLI is not installed."
+  echo "        Install Docker Desktop: https://www.docker.com/products/docker-desktop/"
   exit 1
 fi
 
 if ! docker info >/dev/null 2>&1; then
   echo "[ERROR] Docker Desktop / Docker daemon is not running."
-  echo "        Open Docker Desktop, wait until it is running, then re-run:"
-  echo "          bash start-prepai-docker.sh"
+  echo "        Open Docker Desktop, wait until it is running, then re-run: bash run.sh"
   exit 1
 fi
 
@@ -56,11 +77,12 @@ if echo "$RUNNING_NAMES" | grep -q "backend" && echo "$RUNNING_NAMES" | grep -q 
 fi
 
 if [[ "$STACK_ALREADY_UP" -eq 0 ]]; then
-  if ! docker image inspect prepai-backend:demo >/dev/null 2>&1; then
+  if [[ "$ACTION" == "rebuild" ]] || ! docker image inspect prepai-backend:demo >/dev/null 2>&1; then
     echo "[2/5] Building backend image sequentially..."
+    docker compose --env-file .env.docker pull postgres >/dev/null 2>&1 || true
     docker compose --env-file .env.docker build backend
   fi
-  if ! docker image inspect prepai-frontend:demo >/dev/null 2>&1; then
+  if [[ "$ACTION" == "rebuild" ]] || ! docker image inspect prepai-frontend:demo >/dev/null 2>&1; then
     echo "[2/5] Building frontend image sequentially..."
     docker compose --env-file .env.docker build frontend
   fi
@@ -113,8 +135,8 @@ if [[ -n "$IDS" ]]; then
 fi
 
 echo
-echo "PrepAI is ready at http://localhost:3000"
-echo "Run 'docker compose --env-file .env.docker down' when finished."
+echo "PrepAI is ready at http://localhost:3000 (and /preview)"
+echo "To stop when finished: bash run.sh stop"
 
 if [[ "${PREPAI_LAUNCHER_HEADLESS:-0}" != "1" ]]; then
   if command -v open >/dev/null 2>&1; then

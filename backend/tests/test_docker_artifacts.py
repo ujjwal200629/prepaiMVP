@@ -154,33 +154,41 @@ def test_compose_hardening_ports_limits_and_least_privilege() -> None:
 
 
 def test_launchers_prereq_script_and_setup_card_for_8gb_laptop() -> None:
-    prereq = (REPO_ROOT / "check-prerequisites.bat").read_text(encoding="utf-8")
-    build_bat = (REPO_ROOT / "build-prepai-docker.bat").read_text(encoding="utf-8")
-    start_bat = (REPO_ROOT / "start-prepai-docker.bat").read_text(encoding="utf-8")
-    start_sh = (REPO_ROOT / "start-prepai-docker.sh").read_text(encoding="utf-8")
+    run_bat = (REPO_ROOT / "run.bat").read_text(encoding="utf-8")
+    run_sh = (REPO_ROOT / "run.sh").read_text(encoding="utf-8")
+    fallback_bat = (REPO_ROOT / "scripts" / "win" / "start-prepai-local.bat").read_text(encoding="utf-8")
     readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
     setup_card = (REPO_ROOT / "docs" / "DOCKER_LAPTOP_SETUP_CARD.md").read_text(encoding="utf-8")
 
-    # check-prerequisites.bat covers virtualization, WSL2, Docker, 3 GB RAM warning, ports, PG.
-    for token in ("VirtualizationFirmwareEnabled", "wsl.exe --status", "3072", "3000, 8000, 5432, 5433", "postgresql*"):
-        assert token in prereq
+    # Root folder exposes ONLY run.bat and run.sh as launcher scripts (Sweetbook-style simplicity).
+    root_scripts = sorted(p.name for p in REPO_ROOT.glob("*") if p.suffix.lower() in {".bat", ".sh"})
+    assert root_scripts == ["run.bat", "run.sh"], f"Unexpected root scripts: {root_scripts}"
 
-    # Sequential builds (no parallel build) + exit 137/OOM messaging + 3 GB warning + docker stats.
-    assert "build %TARGET_SVC%" in build_bat
-    assert "call :run_build backend" in build_bat
-    assert "call :run_build frontend" in build_bat
-    assert "137" in build_bat
-    assert "docker compose --env-file .env.docker build\r\n" not in build_bat
-    assert "3072" in start_bat
-    assert "docker stats --no-stream" in start_bat
-    assert "call :build_one backend" in start_bat
-    assert "call :build_one frontend" in start_bat
-    assert "--env-file .env.docker build backend" in start_sh
-    assert "--env-file .env.docker build frontend" in start_sh
-    assert "--seed-demo" in start_sh
+    # Single-file run.bat covers prereq check, sequential build, exit 137 recovery,
+    # 3 GB RAM warning, docker stats, demo seeding, and subcommands (stop/status/check/rebuild).
+    for token in (
+        "VirtualizationFirmwareEnabled",
+        "wsl.exe --status",
+        "3072",
+        "3000, 8000, 5432, 5433",
+        "postgresql*",
+        "call :build_one backend",
+        "call :build_one frontend",
+        "137",
+        "docker stats --no-stream",
+        ":cmd_stop",
+        ":cmd_status",
+        ":cmd_check",
+    ):
+        assert token in run_bat
+
+    assert "--env-file .env.docker build backend" in run_sh
+    assert "--env-file .env.docker build frontend" in run_sh
+    assert "--seed-demo" in run_sh
+    assert "uvicorn.exe app.main:create_app" in fallback_bat
     assert "Spoon-Fed Installation Guide" in readme
-    assert "start-prepai-docker.bat" in readme
-    assert "bash start-prepai-docker.sh" in readme
+    assert "run.bat" in readme
+    assert "bash run.sh" in readme
 
     # 8 GB setup card documents 4 GB build / 3 GB run .wslconfig, 137 handling, and fallback tools.
     for token in ("memory=4GB", "memory=3GB", "wsl --shutdown", "137", "Python 3.11", "Node.js 22", "PostgreSQL 16"):
