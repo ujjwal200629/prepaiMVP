@@ -40,14 +40,9 @@ powershell -NoProfile -Command "$ports=@(3000,8000); $hits=@(Get-NetTCPConnectio
 if errorlevel 1 goto :err_port_in_use
 
 :ensure_env
-echo [3/6] Ensuring local Docker secrets file (.env.docker)...
-if not exist ".env.docker" (
-    powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; function Hex([int]$bytes){ $b=New-Object byte[] $bytes; [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); -join ($b | ForEach-Object { $_.ToString('x2') }) }; $lines=@('# Auto-generated local Docker demo secrets (never commit)','POSTGRES_PASSWORD='+(Hex 24),'PREPAI_MIGRATOR_PASSWORD='+(Hex 24),'PREPAI_APP_PASSWORD='+(Hex 24),'PREPAI_PLATFORM_PASSWORD='+(Hex 24),'JWT_SECRET_KEY='+(Hex 32),'OTP_HMAC_SECRET='+(Hex 32)); [System.IO.File]::WriteAllLines((Join-Path (Get-Location) '.env.docker'), $lines, (New-Object System.Text.UTF8Encoding($false)))"
-    if errorlevel 1 goto :err_env_gen
-    echo       Generated fresh .env.docker ^(git-ignored; secrets kept off console^).
-) else (
-    echo       Using existing .env.docker.
-)
+echo [3/6] Ensuring local Docker secrets file ^(.env.docker^)...
+call :ensure_env_file
+if errorlevel 1 goto :err_env_gen
 
 if "%STACK_ALREADY_UP%"=="1" goto :wait_health
 
@@ -121,10 +116,8 @@ where docker >nul 2>&1
 if errorlevel 1 goto :err_no_docker
 docker info >nul 2>&1
 if errorlevel 1 goto :err_docker_stopped
-if not exist ".env.docker" (
-    powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; function Hex([int]$bytes){ $b=New-Object byte[] $bytes; [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); -join ($b | ForEach-Object { $_.ToString('x2') }) }; $lines=@('# Auto-generated local Docker demo secrets (never commit)','POSTGRES_PASSWORD='+(Hex 24),'PREPAI_MIGRATOR_PASSWORD='+(Hex 24),'PREPAI_APP_PASSWORD='+(Hex 24),'PREPAI_PLATFORM_PASSWORD='+(Hex 24),'JWT_SECRET_KEY='+(Hex 32),'OTP_HMAC_SECRET='+(Hex 32)); [System.IO.File]::WriteAllLines((Join-Path (Get-Location) '.env.docker'), $lines, (New-Object System.Text.UTF8Encoding($false)))"
-    if errorlevel 1 goto :err_env_gen
-)
+call :ensure_env_file
+if errorlevel 1 goto :err_env_gen
 for /f "usebackq delims=" %%T in (`powershell -NoProfile -Command "[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()"`) do set "BUILD_START=%%T"
 docker compose --env-file .env.docker pull postgres
 echo [1/2] Building backend image...
@@ -210,11 +203,15 @@ echo   run.bat check     Check virtualization, WSL2, Docker, RAM, disk, and port
 echo   run.bat rebuild   Pre-build/rebuild backend and frontend images sequentially
 exit /b 0
 
+:ensure_env_file
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $p=Join-Path (Get-Location) '.env.docker'; $req=@('POSTGRES_PASSWORD','PREPAI_MIGRATOR_PASSWORD','PREPAI_APP_PASSWORD','PREPAI_PLATFORM_PASSWORD','JWT_SECRET_KEY','OTP_HMAC_SECRET'); $valid=$false; if (Test-Path $p) { $map=@{}; foreach ($ln in (Get-Content $p -ErrorAction SilentlyContinue)) { if ($ln -match '^\s*([A-Z0-9_]+)\s*=\s*([0-9A-Za-z]+)\s*$') { $map[$matches[1]]=$matches[2] } }; $valid=$true; foreach ($k in $req) { if (-not $map.ContainsKey($k) -or $map[$k].Length -lt 32) { $valid=$false; break } } }; if ($valid) { Write-Host '      Using existing .env.docker.'; exit 0 }; function Hex([int]$n){ $b=New-Object byte[] $n; $rng=[System.Security.Cryptography.RandomNumberGenerator]::Create(); try { $rng.GetBytes($b) } finally { $rng.Dispose() }; [System.BitConverter]::ToString($b).Replace('-','').ToLowerInvariant() }; $hadExisting=(Test-Path $p); $lines=[string[]]@('# Auto-generated local Docker demo secrets (never commit)'; ('POSTGRES_PASSWORD=' + (Hex 24)); ('PREPAI_MIGRATOR_PASSWORD=' + (Hex 24)); ('PREPAI_APP_PASSWORD=' + (Hex 24)); ('PREPAI_PLATFORM_PASSWORD=' + (Hex 24)); ('JWT_SECRET_KEY=' + (Hex 32)); ('OTP_HMAC_SECRET=' + (Hex 32))); [System.IO.File]::WriteAllLines($p, $lines, (New-Object System.Text.UTF8Encoding($false))); if ($hadExisting) { Write-Host '      Regenerated incomplete .env.docker (git-ignored; secrets kept off console).' } else { Write-Host '      Generated fresh .env.docker (git-ignored; secrets kept off console).' }"
+exit /b %ERRORLEVEL%
+
 :build_one
 set "SVC_NAME=%~1"
 set "B_LOG=%TEMP%\prepai-build-%SVC_NAME%.log"
 if exist "%B_LOG%" del /q "%B_LOG%" >nul 2>&1
-powershell -NoProfile -ExecutionPolicy Bypass -Command "& docker compose --env-file .env.docker build %SVC_NAME% 2>&1 | Tee-Object -FilePath '%B_LOG%'; exit $LASTEXITCODE"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "& cmd /c 'docker compose --env-file .env.docker build %SVC_NAME% 2>&1' | Tee-Object -FilePath '%B_LOG%'; exit $LASTEXITCODE"
 set "B_RC=%ERRORLEVEL%"
 if "%B_RC%"=="0" (
     if exist "%B_LOG%" del /q "%B_LOG%" >nul 2>&1

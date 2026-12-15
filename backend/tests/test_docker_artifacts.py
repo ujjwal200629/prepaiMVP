@@ -193,3 +193,69 @@ def test_launchers_prereq_script_and_setup_card_for_8gb_laptop() -> None:
     # 8 GB setup card documents 4 GB build / 3 GB run .wslconfig, 137 handling, and fallback tools.
     for token in ("memory=4GB", "memory=3GB", "wsl --shutdown", "137", "Python 3.11", "Node.js 22", "PostgreSQL 16"):
         assert token in setup_card
+
+
+def test_run_bat_generates_and_repairs_valid_env_docker(tmp_path: Path) -> None:
+    run_bat_text = (REPO_ROOT / "run.bat").read_text(encoding="utf-8")
+    match = re.search(
+        r":ensure_env_file\r?\n(powershell [^\r\n]+)",
+        run_bat_text,
+    )
+    assert match is not None, ":ensure_env_file command missing in run.bat"
+    ps_cmd = match.group(1)
+    bat_file = tmp_path / "test_ensure.bat"
+    bat_file.write_text(f"@echo off\r\ncd /d \"%~dp0\"\r\n{ps_cmd}\r\n", encoding="utf-8")
+
+    env_file = tmp_path / ".env.docker"
+
+    # 1. Seed a malformed split-line .env.docker (simulating the earlier bug) and run repair.
+    env_file.write_text("# header\nPOSTGRES_PASSWORD=\ndeadbeef\n", encoding="utf-8")
+    res = _run(["cmd", "/c", str(bat_file)], cwd=tmp_path)
+    assert res.returncode == 0, res.stderr
+    assert "Regenerated incomplete .env.docker" in res.stdout
+
+    # 2. Verify every required secret is a single-line non-empty hex string (no split lines).
+    parsed: dict[str, str] = {}
+    for line in env_file.read_text(encoding="utf-8").splitlines():
+        if not line or line.startswith("#"):
+            continue
+        assert "=" in line, f"Malformed line in generated .env.docker: {line}"
+        key, val = line.split("=", 1)
+        parsed[key] = val
+
+    expected_lengths = {
+        "POSTGRES_PASSWORD": 48,
+        "PREPAI_MIGRATOR_PASSWORD": 48,
+        "PREPAI_APP_PASSWORD": 48,
+        "PREPAI_PLATFORM_PASSWORD": 48,
+        "JWT_SECRET_KEY": 64,
+        "OTP_HMAC_SECRET": 64,
+    }
+    assert set(parsed.keys()) == set(expected_lengths.keys())
+    for key, expected_len in expected_lengths.items():
+        assert re.fullmatch(rf"[0-9a-f]{{{expected_len}}}", parsed[key]), (
+            f"Unexpected format for {key}"
+        )
+
+    # 3. Verify a second invocation preserves valid .env.docker without overwriting it.
+    before = env_file.read_text(encoding="utf-8")
+    res2 = _run(["cmd", "/c", str(bat_file)], cwd=tmp_path)
+    assert res2.returncode == 0, res2.stderr
+    assert "Using existing .env.docker" in res2.stdout
+    assert env_file.read_text(encoding="utf-8") == before
+
+    # 4. Verify docker compose accepts the generated .env.docker cleanly.
+    cfg = _run(
+        [
+            "docker",
+            "compose",
+            "--env-file",
+            str(env_file),
+            "-f",
+            str(REPO_ROOT / "docker-compose.yml"),
+            "config",
+            "-q",
+        ],
+        cwd=REPO_ROOT,
+    )
+    assert cfg.returncode == 0, cfg.stderr
