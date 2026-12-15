@@ -1,0 +1,20 @@
+# Frontend Docker build context exclusions (no secrets, local node_modules, build caches, tests, or logs)
+.git
+.env
+.env.*
+*.env
+.env.docker
+node_modules
+.next
+out
+dist
+coverage
+src/__tests__
+tests
+playwright-report
+test-results
+*.log
+logs
+dumps
+models
+Dockerfile*
