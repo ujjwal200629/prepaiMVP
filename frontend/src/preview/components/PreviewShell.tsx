@@ -14,6 +14,7 @@ import {
   IconTerminal,
   IconVideo,
 } from "@/preview/components/Icons";
+import { FloatingAsk } from "@/preview/components/FloatingAsk";
 import { Chip, Toast } from "@/preview/components/ui";
 import { STUDENT_NAV_ITEMS, STUDENT_PROFILE } from "@/preview/data/navigation";
 import { usePreviewState } from "@/preview/state/PreviewStateContext";
@@ -165,6 +166,7 @@ export function PreviewShell({ children }: { children: ReactNode }) {
         </div>
       </nav>
 
+      <FloatingAsk />
       <Toast message={toastMessage} onDismiss={dismissToast} />
     </div>
   );
