@@ -13,7 +13,7 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --ignore-scripts
 
-COPY next.config.ts tsconfig.json ./
+COPY next.config.ts tsconfig.json postcss.config.mjs next-env.d.ts ./
 COPY src ./src
 
 ARG BACKEND_INTERNAL_URL=http://backend:8000

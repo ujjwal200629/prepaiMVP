@@ -89,6 +89,7 @@ def test_dockerfiles_are_multistage_non_root_with_healthcheck_and_pinned_deps() 
     assert "http://backend:8000" in frontend_df
     assert "127.0.0.1:8000" not in frontend_df
     assert "--max-old-space-size=" in frontend_df
+    assert "postcss.config.mjs" in frontend_df
     assert not re.search(r"(?im)^COPY\s+[^\n]*\.env", backend_df)
     assert not re.search(r"(?im)^COPY\s+[^\n]*\.env", frontend_df)
 
