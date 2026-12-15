@@ -10,7 +10,7 @@ export const STUDENT_NAV_ITEMS: StudentNavItem[] = [
   { href: "/preview/practice", label: "Practice", shortLabel: "Practice" },
   { href: "/preview/opportunities", label: "Opportunities", shortLabel: "Opps" },
   { href: "/preview/projects", label: "Projects", shortLabel: "Projects" },
-  { href: "/preview/interview", label: "Interview", shortLabel: "Interview" },
+  { href: "/preview/interview", label: "Interview", shortLabel: "Video" },
   { href: "/preview/passport", label: "Career Passport", shortLabel: "Passport" },
 ];
 

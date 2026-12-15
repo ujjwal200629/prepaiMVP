@@ -141,12 +141,12 @@ export function PreviewShell({ children }: { children: ReactNode }) {
         </div>
       </div>
 
-      {/* Bottom Tab Bar on Phones (< md) */}
+      {/* Bottom Tab Bar on Phones (< md), fitted cleanly down to 360px */}
       <nav
         aria-label="Mobile navigation"
         className="fixed right-2 bottom-2 left-2 z-40 md:hidden"
       >
-        <div className="pv-glass-strong flex items-center justify-around rounded-[20px] px-1 py-1.5">
+        <div className="pv-glass-strong grid grid-cols-7 rounded-[20px] px-1 py-1.5">
           {STUDENT_NAV_ITEMS.map((item) => {
             const active = pathname === item.href;
             return (
@@ -154,12 +154,12 @@ export function PreviewShell({ children }: { children: ReactNode }) {
                 key={item.href}
                 href={item.href}
                 aria-current={active ? "page" : undefined}
-                className={`flex min-w-0 flex-1 flex-col items-center gap-0.5 rounded-[12px] px-1 py-1 text-[10px] font-medium transition ${
+                className={`flex min-w-0 flex-col items-center justify-center gap-0.5 rounded-[12px] px-0.5 py-1 text-[9.5px] font-medium tracking-tight transition ${
                   active ? "text-[var(--pv-accent)]" : "text-[var(--pv-text-muted)]"
                 }`}
               >
                 {navIcon(item.href)}
-                <span className="truncate">{item.shortLabel}</span>
+                <span className="max-w-full truncate">{item.shortLabel}</span>
               </Link>
             );
           })}
